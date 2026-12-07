@@ -739,10 +739,27 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v20";
-/* Kiểm tra nhanh máy chủ tín hiệu (0.peerjs.com) ngay ở màn hình chính: nối được
-   hay không hiện rõ trước khi bấm Tạo phòng, thay vì bấm rồi chờ không biết lỗi ở đâu.
-   Endpoint cấp ID của PeerJS cho phép gọi từ mọi trang (CORS *); kết quả giữ 60 giây. */
+var APP_VERSION = "v21";
+/* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
+   0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
+   chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
+   tự chuyển sang máy chủ dự phòng và thử lại 4 lần nữa. Chủ phòng và khách PHẢI
+   cùng một máy chủ mới thấy nhau, nên cả hai phía chuyển theo cùng một quy tắc. */
+var RAILWAY_BROKER_HOST = "ma-soi-peer-server-production.up.railway.app";
+var BROKERS = [
+  { name: "railway", label: "máy chủ riêng", host: RAILWAY_BROKER_HOST, port: 443, path: "/", secure: true },
+  { name: "cloud", label: "0.peerjs.com", host: "0.peerjs.com", port: 443, path: "/", secure: true }
+];
+var brokerIdx = 0;
+function curBroker(){ return BROKERS[brokerIdx]; }
+function brokerProbeURL(b){ return (b.secure ? "https://" : "http://") + b.host + "/peerjs/id"; }
+/* Chuyển máy chủ tín hiệu (dùng khi hết 4 lần thử trên máy chủ hiện tại):
+   đặt lại mốc kiểm tra để dòng trạng thái "Máy chủ phòng" kiểm tra lại máy mới. */
+function switchBroker(idx){ brokerIdx = idx; brokerCheckedAt = 0; }
+/* Kiểm tra nhanh máy chủ tín hiệu (máy chủ hiện tại trong BROKERS) ngay ở màn
+   hình chính: nối được hay không hiện rõ trước khi bấm Tạo phòng, thay vì bấm
+   rồi chờ không biết lỗi ở đâu. Endpoint cấp ID của PeerJS cho phép gọi từ mọi
+   trang (CORS *); kết quả giữ 60 giây. */
 var brokerState = "checking", brokerCheckedAt = 0;
 function brokerInnerHTML(){
   if(brokerState === "ok") return '<span class="dot on"></span><span>Máy chủ phòng: kết nối được — tạo/vào phòng bình thường</span>';
@@ -759,7 +776,7 @@ function probeBroker(){
   try{
     var ctrl = (typeof AbortController !== "undefined") ? new AbortController() : null;
     var timer = setTimeout(function(){ if(ctrl){ try{ ctrl.abort(); }catch(e){} } finish(false); }, 6000);
-    fetch("https://0.peerjs.com/peerjs/id", ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" })
+    fetch(brokerProbeURL(curBroker()), ctrl ? { signal: ctrl.signal, cache: "no-store" } : { cache: "no-store" })
       .then(function(r){ clearTimeout(timer); finish(!!(r && r.ok)); })
       .catch(function(){ clearTimeout(timer); finish(false); });
   }catch(e){ finish(false); }
@@ -997,13 +1014,14 @@ function buildPeerOpts(){
     { urls: "stun:stun.cloudflare.com:3478" },
     { urls: "stun:freestun.net:3478" }
   ];
-  return { debug: 0, config: { iceServers: servers, iceCandidatePoolSize: 10 } };
+  var b = curBroker();
+  return { debug: 0, host: b.host, port: b.port, path: b.path, secure: b.secure, config: { iceServers: servers, iceCandidatePoolSize: 10 } };
 }
 function getPeerOpts(){
   return Promise.resolve(buildPeerOpts());
 }
 /* Tạo phòng cũng có cơ chế thử lại + chẩn đoán như vào phòng. BẢN CŨ KHÔNG CÓ
-   TIMEOUT: nếu WebSocket tới máy chủ tín hiệu (0.peerjs.com) bị mạng treo giữa
+   TIMEOUT: nếu WebSocket tới máy chủ tín hiệu bị mạng treo giữa
    chừng — socket không mở cũng không báo lỗi, trường hợp hay gặp khi Wi-Fi/NAT
    nuốt gói bắt tay — PeerJS không bắn "open" lẫn "error", màn hình kẹt mãi ở
    "Đang kết nối…" không mã phòng, không lý do (đúng lỗi người dùng gặp ở v14).
@@ -1017,6 +1035,7 @@ function getPeerOpts(){
    Thêm chốt createSeq + settled để "open"/"error" đến muộn từ một lần thử đã
    hết giờ không khởi tạo phòng hai lần hay đè lên lần thử mới. */
 var CREATE_MAX_ATTEMPTS = 4;
+var createAttemptsTotal = 0; /* tổng số lần thử tạo phòng (cả hai máy chủ) — hiện trong hộp lỗi khi bỏ cuộc */
 var creating = false, createSeq = 0, createTimer = null, creatingPeer = null;
 var createDiag = null;
 function createDiagReset(){
@@ -1038,7 +1057,7 @@ function giveUpCreate(){
   creating = false; creatingPeer = null;
   clearTimeout(createTimer); createTimer = null;
   connState = "off"; me.mode = "home";
-  ui.hostErr = "Không tạo được phòng sau " + CREATE_MAX_ATTEMPTS + " lần thử. Kiểm tra lại giúp: (1) nhìn dòng \"Bản " + APP_VERSION + "\" dưới nút Tạo phòng — chưa thấy đúng số bản này nghĩa là trang còn bản cũ trong bộ nhớ đệm (GitHub Pages cập nhật chậm vài phút sau khi up file), chờ rồi tải lại trang; (2) thử ĐỔI MẠNG — một số Wi-Fi chặn hoặc treo kết nối WebSocket tới máy chủ tín hiệu (0.peerjs.com) khiến bước tạo phòng đứng im không báo lỗi; thử 4G hoặc một Wi-Fi khác để đối chiếu, nếu đổi mạng là tạo được ngay thì chính Wi-Fi cũ là thủ phạm; (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebSocket/WebRTC; (4) tắt VPN nếu đang bật. " + createDiagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho người hỗ trợ nếu vẫn không tạo được.";
+  ui.hostErr = "Không tạo được phòng sau " + (createAttemptsTotal || CREATE_MAX_ATTEMPTS) + " lần thử. Kiểm tra lại giúp: (1) nhìn dòng \"Bản " + APP_VERSION + "\" dưới nút Tạo phòng — chưa thấy đúng số bản này nghĩa là trang còn bản cũ trong bộ nhớ đệm (GitHub Pages cập nhật chậm vài phút sau khi up file), chờ rồi tải lại trang; (2) thử ĐỔI MẠNG — một số Wi-Fi chặn hoặc treo kết nối WebSocket tới máy chủ tín hiệu (đã thử cả máy chủ riêng lẫn 0.peerjs.com) khiến bước tạo phòng đứng im không báo lỗi; thử 4G hoặc một Wi-Fi khác để đối chiếu, nếu đổi mạng là tạo được ngay thì chính Wi-Fi cũ là thủ phạm; (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebSocket/WebRTC; (4) tắt VPN nếu đang bật. " + createDiagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho người hỗ trợ nếu vẫn không tạo được.";
   renderHome();
 }
 function createRoom(){
@@ -1048,6 +1067,7 @@ function createRoom(){
   creating = true;
   var seq = createSeq;
   createDiagReset();
+  createAttemptsTotal = 0;
   connState = "connecting"; renderHome(); setConn("connecting");
   getPeerOpts().then(function(peerOpts){
     if(!creating || seq !== createSeq) return;
@@ -1055,14 +1075,30 @@ function createRoom(){
     function fail(reason){
       if(!creating || seq !== createSeq) return;
       createDiag.lastErr = reason;
-      if(attempts >= CREATE_MAX_ATTEMPTS){ giveUpCreate(); return; }
+      if(attempts >= CREATE_MAX_ATTEMPTS){
+        if(brokerIdx === 0){
+          // Hết 4 lần thử trên máy chủ chính (Railway): chuyển sang máy chủ dự
+          // phòng (0.peerjs.com) và thử lại 4 lần nữa với mã mới mỗi lần.
+          switchBroker(1);
+          attempts = 0;
+          createDiagReset();
+          var t2 = $("#conntxt"); if(t2) t2.textContent = "Máy chủ chính không phản hồi — đang thử máy chủ dự phòng…";
+          getPeerOpts().then(function(o){
+            if(!creating || seq !== createSeq) return;
+            peerOpts = o;
+            createTimer = setTimeout(function(){ if(creating && seq === createSeq) attempt(); }, 1200);
+          });
+          return;
+        }
+        giveUpCreate(); return;
+      }
       connState = "connecting"; setConn("connecting");
       var t = $("#conntxt"); if(t) t.textContent = "Chưa tạo được phòng (" + reason + ") — đang thử lại lần " + (attempts + 1) + "/" + CREATE_MAX_ATTEMPTS + "…";
       createTimer = setTimeout(function(){ if(creating && seq === createSeq) attempt(); }, 1200);
     }
     function attempt(){
       if(!creating || seq !== createSeq) return;
-      attempts++;
+      attempts++; createAttemptsTotal++;
       var code = makeCode();
       createDiag.code = code;
       createDiag.stage = "đang nối máy chủ tín hiệu để đăng ký mã " + code;
@@ -1145,6 +1181,15 @@ function hostSignalTrouble(err){
 function reRegisterHost(){
   if(me.mode !== "host" || !H) return;
   if(hostReRegTries >= 5){
+    if(brokerIdx === 0){
+      // Máy chủ chính rớt hẳn giữa ván: chuyển sang máy chủ dự phòng, đăng ký
+      // lại ĐÚNG mã phòng cũ (khách vẫn vào được bằng mã đã gửi, ván không reset).
+      switchBroker(1);
+      hostReRegTries = 0;
+      var t2 = $("#conntxt"); if(t2) t2.textContent = "Máy chủ chính rớt hẳn — đang đăng ký lại phòng " + me.code + " trên máy chủ dự phòng…";
+      setTimeout(reRegisterHost, 1200);
+      return;
+    }
     connState = "lost"; setConn("lost");
     var t0 = $("#conntxt"); if(t0) t0.textContent = "Mất hẳn kết nối máy chủ — hãy đóng phòng và tạo phòng mới.";
     return;
@@ -1216,7 +1261,21 @@ function failJoinAttempt(reason){
   if(gconn){ try{ gconn.close(); }catch(e){} gconn = null; }
   if(peer){ try{ peer.destroy(); }catch(e){} peer = null; }
   peerOpened = false;
-  if(joinAttempts >= JOIN_MAX_ATTEMPTS){ giveUpJoin(); return; }
+  if(joinAttempts >= JOIN_MAX_ATTEMPTS){
+    if(brokerIdx === 0){
+      // Hết 4 lần thử trên máy chủ chính (Railway): chuyển sang máy chủ dự
+      // phòng (0.peerjs.com) và thử lại 4 lần nữa.
+      switchBroker(1);
+      joinAttempts = 0;
+      diagReset();
+      diagSet("broker", "đang thử máy chủ dự phòng");
+      var t2 = $("#conntxt"); if(t2) t2.textContent = "Máy chủ chính không phản hồi — đang thử máy chủ dự phòng…";
+      var seq2 = joinSeq;
+      joinTimer = setTimeout(function(){ if(joining && seq2 === joinSeq) attemptJoin(); }, 1200);
+      return;
+    }
+    giveUpJoin(); return;
+  }
   connState = "connecting"; setConn("connecting");
   var t = $("#conntxt"); if(t) t.textContent = "Chưa nối được tới phòng " + me.code + " (" + (reason || "lỗi mạng") + ") — đang thử lại lần " + (joinAttempts + 1) + "/" + JOIN_MAX_ATTEMPTS + "…";
   var seq = joinSeq;
