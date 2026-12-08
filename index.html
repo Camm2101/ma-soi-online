@@ -808,7 +808,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v24";
+var APP_VERSION = "v25";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -1203,7 +1203,7 @@ function createRoom(){
         clearTimeout(createTimer); createTimer = null;
         if(!creating || seq !== createSeq){ try{ p.destroy(); }catch(e){} return; }
         creating = false; creatingPeer = null;
-        hostReRegTries = 0;
+        hostReRegTries = 0; hostReconnectTries = 0;
         peer = p; me.mode = "host"; me.code = code; connState = "on";
         if(!p._masoiWired){
           // Chỉ khởi tạo phòng + gắn handler MỘT lần: PeerJS bắn lại "open" sau mỗi
@@ -1235,31 +1235,74 @@ function createRoom(){
 }
 function wireHostPeer(p){
   p.on("connection", function(c){ hostOnConnection(c); });
+  p.on("open", function(){
+    // reconnect() thành công: PeerJS bắn lại "open" với cùng ID. Handler
+    // "open" ở createRoom bị guard `settled` chặn nên không chạy lại —
+    // handler này khôi phục trạng thái kết nối sau reconnect. (Handler này
+    // gắn SAU lần "open" đầu tiên nên chỉ chạy ở các lần "open" sau đó.)
+    hostReconnectTries = 0;
+    connState = "on"; setConn("on"); pushViews();
+  });
   p.on("disconnected", function(){
     if(peer !== p) return;
+    hostReconnectTries++;
+    if(hostReconnectTries > HOST_RECONNECT_MAX){
+      // reconnect() đã thử nhiều lần mà WebSocket vẫn không nối lại được
+      // (broker đã quên ID, hoặc mạng chặn/treo WebSocket): hủy peer chết
+      // và đăng ký lại ĐÚNG mã phòng cũ bằng peer mới. Sự kiện "close" khi
+      // hủy sẽ tự gọi hostSignalTrouble -> reRegisterHost(); cờ
+      // hostReRegPending chặn đăng ký trùng.
+      hostReconnectTries = 0;
+      try{ p.destroy(); }catch(e){}
+      reRegisterHost();
+      return;
+    }
     connState = "connecting"; setConn("connecting");
-    var t = $("#conntxt"); if(t) t.textContent = "Mất liên lạc máy chủ tín hiệu — đang nối lại…";
+    var t = $("#conntxt"); if(t) t.textContent = "Mất liên lạc máy chủ tín hiệu — đang nối lại… (lần " + hostReconnectTries + "/" + HOST_RECONNECT_MAX + ")";
     try{ p.reconnect(); }catch(e){}
   });
   p.on("close", function(){ hostSignalTrouble(null); });
 }
-/* Host rớt tín hiệu giữa chừng: peer còn sống thì reconnect, peer đã chết hẳn thì
-   đăng ký lại ĐÚNG mã phòng cũ (khách vẫn vào được bằng mã đã gửi, ván không reset).
-   Bản trước bỏ qua mọi lỗi sau khi phòng mở -> phòng thành "phòng ma": chủ phòng
-   vẫn thấy phòng chạy nhưng máy chủ đã quên ID, khách vào chỉ nhận lỗi. */
+/* Host rớt tín hiệu giữa chừng: peer còn sống thì reconnect (có giới hạn số
+   lần — quá giới hạn thì hủy peer chết và đăng ký lại ĐÚNG mã phòng cũ, khách
+   vẫn vào được bằng mã đã gửi, ván không reset). Lỗi "peer-unavailable" /
+   "unavailable-id" nghĩa là broker đã quên ID hoặc ID bị kẹt nên reconnect()
+   không thể cứu — đi thẳng sang đăng ký lại.
+   NGUYÊN NHÂN KẸT Ở v24 (xác nhận bằng đọc code + nội bộ PeerJS 1.5.4):
+   hostSignalTrouble và handler "disconnected" gọi peer.reconnect() KHÔNG giới
+   hạn số lần, không timeout, không leo thang; reRegisterHost() chỉ chạy khi
+   peer.destroyed — mà reconnect() hỏng KHÔNG hủy peer (PeerJS chỉ disconnect
+   chứ không destroy khi socket lỗi), nên host kẹt mãi ở "đang nối lại…" dù
+   reconnect() không bao giờ thành công. Bản v25 giới hạn reconnect và leo
+   thang sang đăng ký lại. */
 var hostReRegTries = 0;
+var hostReconnectTries = 0;   // số lần reconnect() liên tiếp chưa "open" lại
+var HOST_RECONNECT_MAX = 3;   // quá số này thì hủy peer, đăng ký lại mã cũ
+var hostReRegPending = false; // đang có một lần đăng ký lại chạy — chặn trùng
+var reRegTimer = null;        // watchdog: đăng ký lại quá 10s không "open" thì thử lại
 function hostSignalTrouble(err){
   if(me.mode !== "host" || !H) return;
+  var type = err && err.type ? err.type : "";
+  // Broker báo ID không còn/không dùng được: reconnect() không thể cứu vì
+  // máy chủ đã quên ID hoặc ID bị kẹt — hủy peer chết và đăng ký lại ĐÚNG
+  // mã phòng cũ bằng peer mới (khách vẫn vào bằng mã đã gửi).
+  if(type === "peer-unavailable" || type === "unavailable-id"){
+    hostReconnectTries = 0;
+    try{ if(peer && !peer.destroyed) peer.destroy(); }catch(e){}
+    reRegisterHost();
+    return;
+  }
   if(peer && !peer.destroyed){
     if(peer.disconnected){ try{ peer.reconnect(); }catch(e){} }
     connState = "connecting"; setConn("connecting");
-    var t = $("#conntxt"); if(t) t.textContent = "Máy chủ tín hiệu chập chờn" + (err && err.type ? " (" + err.type + ")" : "") + " — đang nối lại…";
+    var t = $("#conntxt"); if(t) t.textContent = "Máy chủ tín hiệu chập chờn" + (type ? " (" + type + ")" : "") + " — đang nối lại…";
     return;
   }
   reRegisterHost();
 }
 function reRegisterHost(){
   if(me.mode !== "host" || !H) return;
+  if(hostReRegPending) return; // đã có một lần đăng ký lại đang chạy
   if(hostReRegTries >= 5){
     if(brokerIdx === 0){
       // Máy chủ chính rớt hẳn giữa ván: chuyển sang máy chủ dự phòng, đăng ký
@@ -1275,20 +1318,32 @@ function reRegisterHost(){
     return;
   }
   hostReRegTries++;
+  hostReRegPending = true;
   connState = "connecting"; setConn("connecting");
   var t = $("#conntxt"); if(t) t.textContent = "Đang đăng ký lại phòng " + me.code + "…";
   getPeerOpts(true).then(function(opts){
-    if(me.mode !== "host" || !H) return;
-    var p = new Peer(me.code, opts);
+    if(me.mode !== "host" || !H){ hostReRegPending = false; return; }
+    var p;
+    try{ p = new Peer(me.code, opts); }catch(e){ hostReRegPending = false; setTimeout(reRegisterHost, 2500); return; }
     var opened = false;
+    if(reRegTimer){ clearTimeout(reRegTimer); reRegTimer = null; }
+    reRegTimer = setTimeout(function(){
+      if(opened) return; // đã "open" rồi thì watchdog không làm gì
+      hostReRegPending = false;
+      try{ p.destroy(); }catch(e){}
+      reRegisterHost();
+    }, 10000);
     p.on("open", function(){
-      opened = true; hostReRegTries = 0;
+      opened = true; hostReRegTries = 0; hostReconnectTries = 0; hostReRegPending = false;
+      if(reRegTimer){ clearTimeout(reRegTimer); reRegTimer = null; }
       peer = p; connState = "on";
       if(!p._masoiWired){ p._masoiWired = true; wireHostPeer(p); }
       setConn("on"); pushViews();
     });
     p.on("error", function(err2){
       if(opened){ hostSignalTrouble(err2); return; }
+      if(reRegTimer){ clearTimeout(reRegTimer); reRegTimer = null; }
+      hostReRegPending = false;
       try{ p.destroy(); }catch(e){}
       setTimeout(reRegisterHost, 2500);
     });
