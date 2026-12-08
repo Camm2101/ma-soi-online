@@ -397,7 +397,13 @@
       .ov-side{ width:264px; flex:none; display:flex; flex-direction:column; gap:10px; background:#0a0f1e; border-right:1px solid var(--line); padding:10px; min-height:0; }
       .ov-side .card{ margin-top:0; }
       .ov-side .chatbox{ flex:1 1 auto; min-height:200px; }
-      .ov-side .chatlist{ flex:1; max-height:none; min-height:0; }
+      /* Sàn chiều cao cho danh sách tin nhắn: trước đây min-height:0 khiến danh
+         sách co về 0px trên điện thoại (flex-basis 0% + overflow:auto nên
+         min tự động bằng 0; khung chat đã cao 200px nhờ các đoạn hướng dẫn dài
+         nên danh sách không còn chỗ nào) — tin nhắn có trong DOM nhưng hoàn toàn
+         không nhìn thấy, sói không đọc được chat dù đã gửi. 180px cho thấy 3 tin
+         nhắn ngắn cùng lúc; trên mobile vẫn giữ trần 260px để cuộn. */
+      .ov-side .chatlist{ flex:1; max-height:none; min-height:180px; }
       .ov-side .logcard{ flex:none; max-height:196px; overflow-y:auto; }
       .ov-side .hostbar{ margin-top:0; flex:none; }
       .ov-side .warnbox{ margin-top:0; flex:none; }
@@ -808,7 +814,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v25";
+var APP_VERSION = "v26";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -868,7 +874,7 @@ function chatHTML(){
     + '<div class="chatlist" id="chat-list">'+chatListHTML()+'</div>'
     + '<div class="chatrow"><input type="text" id="chat-input" maxlength="300" placeholder="Nhắn cho cả phòng…" autocomplete="off" value="'+esc(ui.chatDraft)+'"/>'
     + '<button type="button" class="btn btn-amber" id="chat-send">Gửi</button></div>'
-    + '<p class="chatnote">Ai trong phòng cũng đọc được khung chat này — kể cả người đã chết. Đừng lộ vai qua chat ban đêm nhé. Bầy sói có khung chat riêng màu đỏ chỉ sói mới thấy.</p></div>';
+    + '<p class="chatnote">Cả phòng đều đọc được, kể cả người đã chết — đừng lộ vai. Sói bàn riêng ở khung đỏ phía dưới.</p></div>';
 }
 /* Cuộn một khung chat xuống cuối — làm chắc chắn theo 3 nhịp (gán ngay + rAF +
    hẹn giờ ngắn). Trên điện thoại layout có thể chưa xong lúc gán (bàn phím ảo
@@ -921,7 +927,7 @@ function wolfChatListHTML(){
 function wolfChatHTML(){
   if(!V || !V.you || V.you.role !== "wolf") return "";
   return '<div class="card chatbox wolfchat"><h3>🐺 Chat riêng bầy sói</h3>'
-    + '<p class="wolfchat-note">Chỉ bầy sói mới thấy và nhắn được khung này. Dân làng và người khác — kể cả chủ phòng nếu không phải sói — không thấy gì cả.</p>'
+    + '<p class="wolfchat-note">Chỉ bầy sói thấy và nhắn được — người khác không thấy gì.</p>'
     + '<div class="chatlist" id="wolf-chat-list">'+wolfChatListHTML()+'</div>'
     + '<div class="chatrow"><input type="text" id="wolf-chat-input" maxlength="300" placeholder="Bàn riêng với bầy sói…" autocomplete="off" value="'+esc(ui.wolfChatDraft)+'"/>'
     + '<button type="button" class="btn btn-red" id="wolf-chat-send">Gửi</button></div></div>';
@@ -2203,7 +2209,7 @@ function wolfPanelHTML(){
   if(!V.you || V.you.role !== "wolf" || !V.priv || !V.priv.wolfTeam) return "";
   var mates = V.priv.wolfTeam.slice();
   return '<div class="wolfpanel"><h3>🐺 Bầy sói của bạn</h3><p>'+mates.map(esc).join(" · ")+'</p>'
-    + '<p class="wp-note">Ghế của đồng đội sói có viền đỏ phát sáng và huy hiệu 🐺 trên vòng oval. Khi một con sói chọn mục tiêu, avatar mục tiêu hiện huy hiệu 🐺 kèm số sói đã chọn và tên sói đã chọn — chỉ bầy sói mới thấy các dấu này. Bàn riêng trong khung “Chat riêng bầy sói” màu đỏ ở cột trái.</p></div>';
+    + '<p class="wp-note">Đồng đội sói có viền đỏ 🐺 trên vòng oval. Dấu 🐺 trên mục tiêu chỉ bầy sói thấy.</p></div>';
 }
 function roleChipHTML(){
   /* Thẻ vai thu nhỏ ở góc phải sân (trong ván): mặt úp là đầu lâu, chạm để lật
