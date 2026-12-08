@@ -247,7 +247,7 @@
       .chatmsg.system{ text-align:center; color:var(--muted); font-size:13px; font-style:italic; }
       .chatempty{ color:var(--muted); font-size:14px; text-align:center; padding:14px 6px; }
       .chatrow{ display:flex; gap:8px; margin-top:10px; }
-      .chatrow input{ flex:1; min-width:0; min-height:48px; font-size:16px; }
+      .chatrow input{ flex:1; min-width:0; width:auto; min-height:48px; font-size:16px; }
       .chatrow .btn{ flex:none; }
       .chatnote{ color:var(--muted); font-size:12.5px; margin-top:8px; line-height:1.45; }
       /* ===== Hiệu ứng mở vai ===== */
@@ -394,7 +394,17 @@
       .ov-dn-ic{ width:20px; height:20px; display:inline-block; color:var(--amber); flex:none; }
       .ov-dn-ic.sun{ color:#f7b733; }
       .ov-body{ display:flex; min-height:0; }
-      .ov-side{ width:264px; flex:none; display:flex; flex-direction:column; gap:10px; background:#0a0f1e; border-right:1px solid var(--line); padding:10px; min-height:0; }
+      .ov-side{ width:264px; flex:none; display:flex; flex-direction:column; align-items:stretch; gap:10px; background:#0a0f1e; border-right:1px solid var(--line); padding:10px; min-height:0; }
+      /* v32: dứt điểm tràn cột phải — flex item mặc định min-width:auto (bằng
+         min-content) nên .chatbox/.hostbar không co lại được dưới 264px mà phình
+         ra 328–564px rồi tràn cả 2 bên. Ép mọi con trực tiếp của cột đều co được. */
+      .ov-side > *{ min-width:0; }
+      .chatbox{ min-width:0; overflow-x:hidden; }
+      .hostbar{ min-width:0; overflow-x:hidden; }
+      .chatlist{ min-width:0; }
+      .chatrow{ min-width:0; }
+      .chatnote{ min-width:0; }
+      .progresslist{ min-width:0; }
       .ov-side .card{ margin-top:0; }
       .ov-side .chatbox{ flex:1 1 auto; min-height:200px; }
       /* Sàn chiều cao cho danh sách tin nhắn: trước đây min-height:0 khiến danh
@@ -839,7 +849,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v31";
+var APP_VERSION = "v32";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
