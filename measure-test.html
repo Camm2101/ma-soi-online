@@ -394,7 +394,7 @@
       .ov-dn-ic{ width:20px; height:20px; display:inline-block; color:var(--amber); flex:none; }
       .ov-dn-ic.sun{ color:#f7b733; }
       .ov-body{ display:flex; min-height:0; }
-      .ov-side{ width:264px; flex:none; display:flex; flex-direction:column; align-items:stretch; gap:10px; background:#0a0f1e; border-right:1px solid var(--line); padding:10px; min-height:0; }
+      .ov-side{ width:264px; flex:none; display:flex; flex-direction:column; align-items:stretch; white-space:normal; gap:10px; background:#0a0f1e; border-right:1px solid var(--line); padding:10px; min-height:0; }
       /* v32: dứt điểm tràn cột phải — flex item mặc định min-width:auto (bằng
          min-content) nên .chatbox/.hostbar không co lại được dưới 264px mà phình
          ra 328–564px rồi tràn cả 2 bên. Ép mọi con trực tiếp của cột đều co được. */
@@ -493,7 +493,7 @@
          bầy sói. Cột này chỉ render khi người chơi là sói — không phải sói thì
          không có cột này trong DOM (không phải hộp trống). Cột phải giữ chat
          chung + diễn biến; sân oval ở giữa không bị chèn. */
-      .ov-side.ov-room{ border-right:none; border-left:1px solid var(--line); }
+      .ov-side.ov-room{ border-right:none; border-left:1px solid var(--line); white-space:normal; }
       /* Chip thẻ vai ở góc phải sân (trong ván): mặt úp là đầu lâu, chạm để lật
          xem huy hiệu + tên vai; chạm lần nữa mở thẻ chi tiết. Mặc định chỉ 72px
          ở góc phải — vùng này vòng oval không chạm tới nên không che ghế/tên. */
@@ -849,7 +849,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v32";
+var APP_VERSION = "v33";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
