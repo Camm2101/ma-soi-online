@@ -835,7 +835,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v28";
+var APP_VERSION = "v29";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -1114,15 +1114,18 @@ function peerLibOk(){ return typeof Peer !== "undefined"; }
      chờ quyết định): đăng ký tài khoản Metered miễn phí (20GB/tháng) lấy
      credential TURN riêng, hoặc tự dựng coturn, rồi nạp credential vào đây và
      kiểm chứng Allocate lại trước khi bật. */
-function buildPeerOpts(){
+function buildPeerOptsFor(idx){
   var servers = [
     { urls: "stun:stun.l.google.com:19302" },
     { urls: "stun:stun1.l.google.com:19302" },
     { urls: "stun:stun.cloudflare.com:3478" },
     { urls: "stun:freestun.net:3478" }
   ];
-  var b = curBroker();
+  var b = BROKERS[idx] || BROKERS[0];
   return { debug: 0, host: b.host, port: b.port, path: b.path, secure: b.secure, config: { iceServers: servers, iceCandidatePoolSize: 10 } };
+}
+function buildPeerOpts(){
+  return buildPeerOptsFor(brokerIdx);
 }
 function getPeerOpts(){
   return Promise.resolve(buildPeerOpts());
@@ -1384,9 +1387,13 @@ function reRegisterHost(){
    lần thử (nối được máy chủ tín hiệu chưa, đã gọi đúng mã nào, ICE tới đâu, lỗi
    cuối là gì) được ghi vào joinDiag và HIỆN THẲNG lên màn hình khi thất bại, thay
    vì chỉ báo "không kết nối được" chung chung như các bản trước. */
-var JOIN_MAX_ATTEMPTS = 4;
+var JOIN_MAX_ROUNDS = 2; // mỗi vòng thử SONG SONG cả 2 máy chủ (chính + dự phòng); hết 2 vòng mới bỏ cuộc
+var JOIN_BROKER_MS = 15000; // hạn nối máy chủ tín hiệu cho mỗi peer trong vòng — máy chủ nào treo thì peer đó hỏng nhanh, peer còn lại vẫn chạy
+var JOIN_ICE_MS = 20000; // hạn đàm phán ICE sau khi peer đã mở
+var JOIN_VIEW_MS = 8000; // hạn chờ chủ phòng gửi sảnh sau khi kênh đã mở
 var joinDiag = null;
 var joinNoRoom = false; // đã từng nhận EXPIRE (peer-unavailable) trong lần vào phòng này — dùng để báo đúng lỗi khi bỏ cuộc (đã thử cả hai máy chủ mà vẫn không có phòng)
+var joinRound = null; // vòng thử song song hiện tại: { seq, reconnect, won, attempts:[att] }
 function diagReset(){
   joinDiag = { code: me.code, broker: "chưa nối", stage: "khởi tạo", ice: "", lastErr: "" };
 }
@@ -1400,49 +1407,193 @@ function diagText(){
   if(joinDiag.lastErr) s += " · lỗi cuối: " + joinDiag.lastErr;
   return s;
 }
-function armJoinTimer(ms){
-  var seq = joinSeq;
-  clearTimeout(joinTimer);
-  joinTimer = setTimeout(function(){ if(joining && seq === joinSeq) failJoinAttempt("hết giờ chờ ở bước: " + (joinDiag ? joinDiag.stage : "?")); }, ms || 12000);
+/* Hủy một lần thử trong vòng: dừng hẹn giờ, đóng kênh, hủy peer. Peer thắng
+   không bao giờ qua đây (nó trở thành peer chính của ván). */
+function finishAttempt(att){
+  if(!att || att.finished) return;
+  att.finished = true;
+  clearTimeout(att.timer); att.timer = null;
+  if(att.conn){ try{ att.conn.close(); }catch(e){} att.conn = null; }
+  if(att.peer){ try{ att.peer.destroy(); }catch(e){} att.peer = null; }
 }
-function stopJoin(){ joining = false; joinSeq++; clearTimeout(joinTimer); joinTimer = null; }
-function attemptJoin(){
-  if(!joining) return;
-  joinAttempts++;
+/* Hủy toàn bộ vòng thử hiện tại (giữ lại peer thắng nếu có — nó là peer chính). */
+function destroyJoinRound(){
+  if(!joinRound) return;
+  var round = joinRound; joinRound = null;
+  round.attempts.forEach(function(o){ if(!o.won) finishAttempt(o); });
+}
+function stopJoin(){
+  joining = false; joinSeq++;
+  clearTimeout(joinTimer); joinTimer = null;
+  destroyJoinRound();
+}
+/* Hẹn giờ cho một lần thử: hết giờ mà vòng còn sống và chưa có peer thắng thì
+   lần thử đó hỏng. Ghi lại bước đang làm lúc hẹn giờ để báo đúng lỗi. */
+function armAttTimer(att, ms){
+  var stage = joinDiag ? joinDiag.stage : "?";
+  clearTimeout(att.timer); att.timer = null;
+  att.timer = setTimeout(function(){
+    if(att.finished) return;
+    if(!(joinRound && joinRound.seq === att.roundSeq && !joinRound.won)) return;
+    failAttempt(att, "hết giờ chờ ở bước: " + stage);
+  }, ms);
+}
+/* Bắt đầu một vòng thử SONG SONG: tạo 2 peer cùng lúc, một cho máy chủ chính
+   (Railway), một cho máy chủ dự phòng (0.peerjs.com), cùng gọi tới mã phòng.
+   Peer nào mở được kênh dữ liệu tới chủ phòng trước thì thắng; peer còn lại bị
+   hủy ngay. Nhờ vậy phòng đăng ký ở máy chủ nào cũng gặp trong ~1 lần đàm phán
+   ICE, thay vì chờ 4 lần thử tuần tự ở máy chủ chính rồi mới sang máy chủ dự
+   phòng (bản v28: trường hợp xấu ~2 phút mới gặp phòng ở máy chủ dự phòng). */
+function startJoinRound(reconnect){
+  if(reconnect){ if(me.mode !== "guest") return; }
+  else if(!joining) return;
+  if(!reconnect) joinAttempts++;
+  var seq = joinSeq;
+  var round = { seq: seq, reconnect: !!reconnect, won: false, attempts: [] };
+  joinRound = round;
   diagSet("stage", "đang nối máy chủ tín hiệu");
   connState = "connecting"; setConn("connecting");
-  var t = $("#conntxt"); if(t) t.textContent = "Đang kết nối tới phòng " + me.code + "… (lần thử " + joinAttempts + "/" + JOIN_MAX_ATTEMPTS + ")";
-  armJoinTimer(15000); // hạn nối máy chủ tín hiệu + tạo peer
-  var seq = joinSeq;
-  getPeerOpts(joinAttempts > 1).then(function(opts){ if(joining && seq === joinSeq) startJoinPeer(opts); });
+  var t = $("#conntxt");
+  if(t) t.textContent = reconnect ? "Mất kết nối với chủ phòng — đang thử nối lại…"
+    : "Đang kết nối tới phòng " + me.code + "… (vòng thử " + joinAttempts + "/" + JOIN_MAX_ROUNDS + ")";
+  [0, 1].forEach(function(bi){ startJoinAttempt(round, bi); });
 }
-function failJoinAttempt(reason){
-  if(!joining) return;
-  if(reason) diagSet("lastErr", reason);
-  joinSeq++; // vô hiệu mọi handler + hẹn giờ của lần thử vừa hỏng, tránh đếm trùng
-  clearTimeout(joinTimer); joinTimer = null;
-  if(gconn){ try{ gconn.close(); }catch(e){} gconn = null; }
-  if(peer){ try{ peer.destroy(); }catch(e){} peer = null; }
-  peerOpened = false;
-  if(joinAttempts >= JOIN_MAX_ATTEMPTS){
-    if(brokerIdx === 0){
-      // Hết 4 lần thử trên máy chủ chính (Railway): chuyển sang máy chủ dự
-      // phòng (0.peerjs.com) và thử lại 4 lần nữa.
-      switchBroker(1);
-      joinAttempts = 0;
-      diagReset();
-      diagSet("broker", "đang thử máy chủ dự phòng");
-      var t2 = $("#conntxt"); if(t2) t2.textContent = "Máy chủ chính không phản hồi — đang thử máy chủ dự phòng…";
-      var seq2 = joinSeq;
-      joinTimer = setTimeout(function(){ if(joining && seq2 === joinSeq) attemptJoin(); }, 1200);
+function startJoinAttempt(round, broker){
+  var att = { round: round, roundSeq: round.seq, broker: broker, peer: null, conn: null, timer: null, finished: false, won: false, peerOpened: false };
+  round.attempts.push(att);
+  var opts;
+  try{ opts = buildPeerOptsFor(broker); }catch(e){ failAttempt(att, "không tạo được peer"); return; }
+  var myPeer;
+  try{ myPeer = new Peer(opts); }catch(e){ failAttempt(att, "không tạo được peer"); return; }
+  att.peer = myPeer;
+  armAttTimer(att, JOIN_BROKER_MS);
+  myPeer.on("open", function(id){
+    if(att.finished) return;
+    if(joinRound && joinRound.seq === att.roundSeq && !joinRound.won){
+      att.peerOpened = true;
+      diagSet("broker", "đã nối (id khách " + id + ")");
+      diagSet("stage", "đang gọi tới chủ phòng " + me.code);
+      connectToHostAttempt(att);
       return;
     }
-    giveUpJoin(); return;
+    // Đã ở trong phòng (peer nối lại sau khi rớt): peer này là peer chính, gọi lại chủ phòng
+    if(me.mode === "guest" && peer === myPeer){ connectToHost(); }
+  });
+  myPeer.on("error", function(err){
+    if(att.finished) return;
+    var type = err && err.type ? err.type : "unknown";
+    diagSet("lastErr", "peer/" + type);
+    // Đang trong một vòng thử còn sống: lỗi của lần thử này chỉ hỏng lần thử đó,
+    // peer còn lại trên máy chủ kia vẫn chạy; hết cả 2 mới hỏng vòng.
+    if(joinRound && joinRound.seq === att.roundSeq && !joinRound.won){
+      if(type === "peer-unavailable") joinNoRoom = true;
+      failAttempt(att, "peer/" + type);
+      return;
+    }
+    // Đã ở trong phòng: chủ phòng biến mất khỏi máy chủ tín hiệu — nối lại
+    if(type === "peer-unavailable" && me.mode === "guest"){ scheduleReconnect(); return; }
+    if(!V && connState !== "on") { connState = "off"; renderHome(); }
+  });
+  myPeer.on("disconnected", function(){
+    if(att.finished) return;
+    // Đang trong vòng thử: để hẹn giờ của vòng xử lý, không nối lại lẻ
+    if(joinRound && joinRound.seq === att.roundSeq && !joinRound.won) return;
+    if(me.mode === "guest" && peer === myPeer){ try{ myPeer.reconnect(); }catch(e){} }
+  });
+}
+function connectToHostAttempt(att){
+  if(att.finished) return;
+  if(!(joinRound && joinRound.seq === att.roundSeq && !joinRound.won)) return;
+  diagSet("stage", "đang đàm phán kết nối trực tiếp (ICE) với chủ phòng");
+  armAttTimer(att, JOIN_ICE_MS);
+  var c;
+  try{ c = att.peer.connect(me.code, { reliable: true }); }catch(e){ failAttempt(att, "không tạo được kênh dữ liệu"); return; }
+  if(!c){ failAttempt(att, "không tạo được kênh dữ liệu"); return; }
+  att.conn = c;
+  c.on("open", function(){
+    if(att.finished) return;
+    if(!(joinRound && joinRound.seq === att.roundSeq)) return;
+    if(joinRound.won){
+      // Peer còn lại mở sau: đóng ngay, không tranh làm peer chính
+      try{ c.close(); }catch(e){}
+      return;
+    }
+    winJoinAttempt(att);
+    reconnecting = false;
+    diagSet("stage", "kênh dữ liệu đã mở, đang chờ chủ phòng nhận vào sảnh");
+    armAttTimer(att, JOIN_VIEW_MS); // kênh đã mở, chờ chủ phòng gửi sảnh — quá hạn tính là lần thử hỏng
+    try{ c.send({ t:"hello", name: me.name, token: me.token }); }catch(e){}
+  });
+  c.on("data", function(msg){ guestOnData(msg); });
+  c.on("iceStateChanged", function(state){
+    diagSet("ice", state);
+    if(state !== "failed" && state !== "closed") return;
+    if(att.finished) return;
+    if(att.won){
+      if(me.mode === "guest"){ onGuestConnLost(); }
+      else if(joinRound && joinRound.seq === att.roundSeq){ failAttempt(att, "ICE " + state); }
+      return;
+    }
+    if(joinRound && joinRound.seq === att.roundSeq && !joinRound.won){ failAttempt(att, "ICE " + state); }
+  });
+  c.on("close", function(){
+    if(att.finished) return;
+    if(att.won){
+      if(me.mode === "guest"){ onGuestConnLost(); }
+      else if(joinRound && joinRound.seq === att.roundSeq){ failAttempt(att, "kênh dữ liệu bị đóng"); }
+      return;
+    }
+    if(joinRound && joinRound.seq === att.roundSeq && !joinRound.won){ failAttempt(att, "kênh dữ liệu bị đóng"); }
+  });
+  c.on("error", function(err){
+    diagSet("lastErr", "conn/" + (err && err.type ? err.type : "error"));
+    if(att.finished) return;
+    if(att.won){
+      if(me.mode === "guest"){ onGuestConnLost(); }
+      else if(joinRound && joinRound.seq === att.roundSeq){ failAttempt(att, "conn/" + (err && err.type ? err.type : "error")); }
+      return;
+    }
+    if(joinRound && joinRound.seq === att.roundSeq && !joinRound.won){ failAttempt(att, "conn/" + (err && err.type ? err.type : "error")); }
+  });
+}
+/* Một lần thử mở được kênh tới chủ phòng: nó thắng vòng, trở thành peer chính;
+   peer còn lại bị hủy ngay để không lơ lửng gây nhiễu cho chủ phòng. */
+function winJoinAttempt(att){
+  var round = att.round;
+  round.won = true;
+  att.won = true;
+  peer = att.peer; gconn = att.conn; peerOpened = true;
+  round.attempts.forEach(function(o){ if(o !== att) finishAttempt(o); });
+  clearTimeout(att.timer); att.timer = null;
+}
+function failAttempt(att, reason){
+  if(att.finished) return;
+  var round = att.round;
+  if(reason) diagSet("lastErr", reason);
+  var wasWinner = !!att.won;
+  finishAttempt(att);
+  if(wasWinner){ peer = null; gconn = null; peerOpened = false; }
+  if(!joinRound || joinRound.seq !== round.seq) return; // vòng đã bị thay thế
+  if(round.won && !wasWinner) return; // đã có peer thắng, lỗi của peer thua không tính
+  var anyLive = round.attempts.some(function(o){ return !o.finished; });
+  if(anyLive) return; // peer còn lại vẫn đang thử
+  failJoinRound(round, reason);
+}
+function failJoinRound(round, reason){
+  if(!joinRound || joinRound.seq !== round.seq) return;
+  joinRound = null;
+  joinSeq++; // vô hiệu mọi handler + hẹn giờ của vòng vừa hỏng
+  if(round.reconnect){
+    // Đang nối lại trong phòng: không bỏ cuộc — hẹn thử lại một vòng song song mới
+    scheduleReconnect();
+    return;
   }
+  if(!joining) return;
+  if(joinAttempts >= JOIN_MAX_ROUNDS){ giveUpJoin(); return; }
   connState = "connecting"; setConn("connecting");
-  var t = $("#conntxt"); if(t) t.textContent = "Chưa nối được tới phòng " + me.code + " (" + (reason || "lỗi mạng") + ") — đang thử lại lần " + (joinAttempts + 1) + "/" + JOIN_MAX_ATTEMPTS + "…";
+  var t = $("#conntxt"); if(t) t.textContent = "Chưa nối được tới phòng " + me.code + " (" + (reason || "lỗi mạng") + ") — đang thử lại…";
   var seq = joinSeq;
-  joinTimer = setTimeout(function(){ if(joining && seq === joinSeq) attemptJoin(); }, 1200);
+  joinTimer = setTimeout(function(){ if(joining && seq === joinSeq) startJoinRound(false); }, 1200);
 }
 function giveUpJoin(){
   stopJoin();
@@ -1452,7 +1603,7 @@ function giveUpJoin(){
   if(joinNoRoom){
     ui.joinErr = "Máy chủ tín hiệu báo KHÔNG có phòng nào đăng ký mã " + me.code + " trên cả máy chủ chính lẫn máy chủ dự phòng — chủ phòng có thể đã thoát / đóng phòng, hoặc mã đã đổi. Đối chiếu lại từng ký tự của mã với mã trên máy chủ phòng rồi thử lại. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
   } else {
-    ui.joinErr = "Không kết nối được tới chủ phòng " + me.code + " sau " + JOIN_MAX_ATTEMPTS + " lần thử trên mỗi máy chủ tín hiệu (chính + dự phòng). Kiểm tra lại giúp: (1) chủ phòng còn mở phòng, còn mạng và ĐÃ TẢI LẠI TRANG ở bản mới nhất chưa — khách cũng tải lại trang; (2) mã phòng gõ đúng từng ký tự chưa (mã vẫn còn sẵn trong ô); (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebRTC; (4) thử tắt VPN hoặc đổi Wi-Fi/4G; (5) nếu hai máy KHÁC mạng (ví dụ điện thoại dùng 4G, chủ phòng dùng Wi-Fi nhà) mà vẫn kẹt ở bước ICE: cặp mạng này cần máy chủ trung chuyển TURN mới nối được, mà hiện game chưa có TURN nào còn hoạt động đã kiểm chứng — chơi cùng một mạng Wi-Fi với chủ phòng là vào được ngay. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
+    ui.joinErr = "Không kết nối được tới chủ phòng " + me.code + " sau " + JOIN_MAX_ROUNDS + " vòng thử song song trên cả hai máy chủ tín hiệu (chính + dự phòng). Kiểm tra lại giúp: (1) chủ phòng còn mở phòng, còn mạng và ĐÃ TẢI LẠI TRANG ở bản mới nhất chưa — khách cũng tải lại trang; (2) mã phòng gõ đúng từng ký tự chưa (mã vẫn còn sẵn trong ô); (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebRTC; (4) thử tắt VPN hoặc đổi Wi-Fi/4G; (5) nếu hai máy KHÁC mạng (ví dụ điện thoại dùng 4G, chủ phòng dùng Wi-Fi nhà) mà vẫn kẹt ở bước ICE: cặp mạng này cần máy chủ trung chuyển TURN mới nối được, mà hiện game chưa có TURN nào còn hoạt động đã kiểm chứng — chơi cùng một mạng Wi-Fi với chủ phòng là vào được ngay. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
   }
   renderHome();
 }
@@ -1463,77 +1614,34 @@ function joinRoom(){
   joining = true; joinAttempts = 0; peerOpened = false; joinNoRoom = false;
   diagReset();
   connState = "connecting"; renderHome(); setConn("connecting");
-  attemptJoin();
+  startJoinRound(false);
 }
-function startJoinPeer(opts){
-  if(peer){ try{ peer.destroy(); }catch(e){} peer = null; }
-  peerOpened = false;
-  var myPeer = new Peer(opts || { debug: 0 });
-  peer = myPeer;
-  myPeer.on("open", function(id){
-    if(peer !== myPeer) return;
-    peerOpened = true;
-    diagSet("broker", "đã nối (id khách " + id + ")");
-    diagSet("stage", "đang gọi tới chủ phòng " + me.code);
-    connectToHost();
-  });
-  myPeer.on("error", function(err){
-    var type = err && err.type ? err.type : "unknown";
-    diagSet("lastErr", "peer/" + type);
-    // Đang ở trong phòng (đã nhận view của chủ phòng): chủ phòng biến mất khỏi
-    // máy chủ tín hiệu — dùng cơ chế nối lại của khách trong phòng, không bỏ cuộc.
-    if(type === "peer-unavailable" && me.mode === "guest"){ scheduleReconnect(); return; }
-    // Đang vào phòng lần đầu: KHÔNG bỏ cuộc ngay khi máy chủ trả EXPIRE
-    // ("peer-unavailable" = không có phòng đăng ký mã này TRÊN MÁY CHỦ ĐANG
-    // THỬ). Hai khả năng: (1) chủ phòng đang đăng ký lại sau khi rớt tín hiệu
-    // — thử lại vài lần sẽ gặp; (2) chủ phòng đã rơi sang máy chủ dự phòng
-    // (0.peerjs.com) sau khi máy chủ chính rớt — khách phải thử cả máy chủ
-    // dự phòng mới gặp. Bản cũ bỏ cuộc ngay tại đây (stopJoin + hộp lỗi)
-    // nên không bao giờ thử máy chủ dự phòng — đúng lỗi phòng SOI-7WCP:
-    // chủ phòng hiện "Đã kết nối" (đã đăng ký lại ở máy chủ dự phòng) mà
-    // khách gọi mã ở máy chủ chính, nhận EXPIRE rồi bỏ cuộc luôn.
-    // Đi qua failJoinAttempt để thử lại + tự chuyển máy chủ sau 4 lần.
-    if(joining && peer === myPeer){
-      if(type === "peer-unavailable") joinNoRoom = true;
-      failJoinAttempt("peer/" + type);
-      return;
-    }
-    if(!V && connState !== "on") { connState = "off"; renderHome(); }
-  });
-  myPeer.on("disconnected", function(){
-    if(peer !== myPeer || joining) return; // đang vào phòng: để cơ chế thử lại bằng peer mới xử lý
-    try{ myPeer.reconnect(); }catch(e){}
-  });
-}
+/* Nối lại kênh dữ liệu cho khách ĐÃ ở trong phòng (peer chính còn sống):
+   bản này không dùng trong lúc vào phòng lần đầu (vào phòng dùng
+   connectToHostAttempt song song ở trên). */
 function connectToHost(){
   if(!peer || peer.destroyed) return;
-  if(joining){ diagSet("stage", "đang đàm phán kết nối trực tiếp (ICE) với chủ phòng"); armJoinTimer(20000); }
   if(gconn){ try{ gconn.close(); }catch(e){} gconn = null; }
   var c = peer.connect(me.code, { reliable: true });
-  if(!c){ if(joining) failJoinAttempt("không tạo được kênh dữ liệu"); return; }
+  if(!c){ return; }
   gconn = c;
-  var mySeq = joinSeq;
   c.on("open", function(){
     reconnecting = false;
     diagSet("stage", "kênh dữ liệu đã mở, đang chờ chủ phòng nhận vào sảnh");
-    if(joining && mySeq === joinSeq) armJoinTimer(8000); // kênh đã mở, chờ chủ phòng gửi sảnh — quá hạn tính là lần thử hỏng
     try{ c.send({ t:"hello", name: me.name, token: me.token }); }catch(e){}
   });
   c.on("data", function(msg){ guestOnData(msg); });
   c.on("iceStateChanged", function(state){
     diagSet("ice", state);
     if(state !== "failed" && state !== "closed") return;
-    if(joining){ if(mySeq === joinSeq) failJoinAttempt("ICE " + state); }
-    else if(me.mode === "guest"){ onGuestConnLost(); }
+    if(me.mode === "guest"){ onGuestConnLost(); }
   });
   c.on("close", function(){
-    if(joining){ if(mySeq === joinSeq) failJoinAttempt("kênh dữ liệu bị đóng"); }
-    else if(me.mode === "guest"){ onGuestConnLost(); }
+    if(me.mode === "guest"){ onGuestConnLost(); }
   });
   c.on("error", function(err){
     diagSet("lastErr", "conn/" + (err && err.type ? err.type : "error"));
-    if(joining){ if(mySeq === joinSeq) failJoinAttempt("conn/" + (err && err.type ? err.type : "error")); }
-    else if(me.mode === "guest"){ onGuestConnLost(); }
+    if(me.mode === "guest"){ onGuestConnLost(); }
   });
 }
 function onGuestConnLost(){
@@ -1550,8 +1658,8 @@ function scheduleReconnect(){
     if(me.mode !== "guest") return;
     if(peer && !peer.destroyed && peer.disconnected){ try{ peer.reconnect(); }catch(e){} setTimeout(connectToHost, 600); }
     else if(peer && !peer.destroyed){ connectToHost(); }
-    else { // peer đã chết hẳn: tạo peer mới rồi nối lại, tránh vòng lặp nối lại vô ích trên peer chết
-      getPeerOpts(true).then(function(opts){ if(me.mode === "guest") startJoinPeer(opts); });
+    else { // peer đã chết hẳn: thử song song cả 2 máy chủ để tìm lại chủ phòng
+      startJoinRound(true);
     }
   }, 2500);
 }
