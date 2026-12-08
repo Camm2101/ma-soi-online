@@ -475,6 +475,11 @@
       .ov-bubble.game .actpanel, .ov-bubble.game .waitpanel{ margin-top:10px; }
       .ov-bubble.game.ended{ width:min(540px,84%); max-height:88%; }
       .ov-side .wolfpanel{ margin-top:0; flex:none; }
+      /* Cột phải bầy sói (chỉ trong ván, chỉ sói thấy): bảng bầy sói + chat riêng
+         bầy sói. Cột này chỉ render khi người chơi là sói — không phải sói thì
+         không có cột này trong DOM (không phải hộp trống). Cột trái vẫn giữ
+         chat chung + diễn biến; sân oval ở giữa không bị chèn. */
+      .ov-side.ov-wolf{ border-right:none; border-left:1px solid var(--line); }
       /* Chip thẻ vai ở góc phải sân (trong ván): mặt úp là đầu lâu, chạm để lật
          xem huy hiệu + tên vai; chạm lần nữa mở thẻ chi tiết. Mặc định chỉ 72px
          ở góc phải — vùng này vòng oval không chạm tới nên không che ghế/tên. */
@@ -496,6 +501,17 @@
         .wrap.game-fit .ov-stage{ min-height:0; }
         .wrap.game-fit .ov-side{ overflow-y:auto; }
       }
+      @media (min-width:1000px) and (max-width:1199px){
+        /* Sân hẹp lại vì có thêm cột sói bên phải — thu nhỏ ghế theo đúng cỡ đã
+           dùng trên điện thoại để vòng oval vẫn vừa, avatar/tên không bị cắt
+           hay chồng lên nhau. Chỉ áp trong ván (game-fit), sảnh chờ không đổi. */
+        .wrap.game-fit .ov-seat{ width:88px; }
+        .wrap.game-fit .ov-seat .avatar2{ width:54px; height:54px; }
+        .wrap.game-fit .ov-seat .avatar2 .aemoji{ font-size:26px; }
+        .wrap.game-fit .ov-seat.me .avatar2{ width:60px; height:60px; }
+        .wrap.game-fit .ov-seat.me .avatar2 .aemoji{ font-size:29px; }
+        .wrap.game-fit .ov-seat .nm{ font-size:11.5px; max-width:88px; }
+      }
       @media (max-width:999px){
         .ov-body{ flex-direction:column; }
         .ov-stage{ order:1; flex:none; height:560px; min-height:0; }
@@ -505,7 +521,12 @@
         .ov-corner{ top:4px; left:6px; gap:6px; padding:3px 8px; }
         .ov-corner .ccode{ font-size:16px; }
         .ov-corner .btn{ min-height:24px; padding:3px 8px; font-size:12px; }
-        .ov-side{ order:2; width:100%; border-right:none; border-top:1px solid var(--line); }
+        .ov-side{ order:3; width:100%; border-right:none; border-top:1px solid var(--line); }
+        /* Điện thoại/máy tính bảng: xếp dọc sân → cột sói → cột trái, để chat
+           sói luôn ở gần ngay dưới sân, không phải cuộn qua chat chung + diễn
+           biến mới tới. Sảnh chờ chỉ có một cột trái nên đổi order này không
+           ảnh hưởng gì. */
+        .ov-side.ov-wolf{ order:2; border-left:none; }
         .ov-side .chatlist{ max-height:260px; }
       }
       @media (max-width:640px){
@@ -814,7 +835,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v26";
+var APP_VERSION = "v27";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -874,7 +895,7 @@ function chatHTML(){
     + '<div class="chatlist" id="chat-list">'+chatListHTML()+'</div>'
     + '<div class="chatrow"><input type="text" id="chat-input" maxlength="300" placeholder="Nhắn cho cả phòng…" autocomplete="off" value="'+esc(ui.chatDraft)+'"/>'
     + '<button type="button" class="btn btn-amber" id="chat-send">Gửi</button></div>'
-    + '<p class="chatnote">Cả phòng đều đọc được, kể cả người đã chết — đừng lộ vai. Sói bàn riêng ở khung đỏ phía dưới.</p></div>';
+    + '<p class="chatnote">Cả phòng đều đọc được, kể cả người đã chết — đừng lộ vai. Sói bàn riêng ở khung đỏ.</p></div>';
 }
 /* Cuộn một khung chat xuống cuối — làm chắc chắn theo 3 nhịp (gán ngay + rAF +
    hẹn giờ ngắn). Trên điện thoại layout có thể chưa xong lúc gán (bàn phím ảo
@@ -2583,19 +2604,23 @@ function renderGame(){
   document.body.className = V.phase === "night" || V.phase === "hunter" ? "phase-night" : "";
   app.classList.add("game-fit");
   app.classList.remove("ov-wide");
-  // Cột trái: link mời (chủ phòng) + chat + diễn biến + điều khiển chủ phòng
+  // Cột trái: link mời (chủ phòng) + chat chung + diễn biến + điều khiển chủ phòng
   var side = '';
   if(V.you.isHost) side += '<button type="button" class="btn btn-block" id="btn-invite2">Sao chép link mời</button>';
   side += chatHTML();
-  side += wolfPanelHTML();
-  side += wolfChatHTML();
   side += logHTML();
   side += hostControlsHTML();
   if(V.phase !== "ended" && !V.you.isHost)
     side += '<button type="button" class="btn btn-ghost btn-block" id="btn-leave2">Rời phòng</button>';
+  // Cột phải (chỉ sói): bảng bầy sói + chat riêng bầy sói. wolfPanelHTML() và
+  // wolfChatHTML() đều trả "" khi người chơi không phải sói, nên cột này chỉ
+  // tồn tại trong DOM khi người chơi là sói — dân làng / chủ phòng không phải
+  // sói không thấy cột trống nào bên phải, sân oval vẫn rộng như cũ.
+  var wolfSide = wolfPanelHTML() + wolfChatHTML();
   var html = '<div class="ov-shell">' + ovTopHTML("game")
     + '<div class="ov-body"><aside class="ov-side">' + side + '</aside>'
     + ovalStageHTML(bubbleGameHTML(), { selectable: gridSelectable, selectedId: gridSelectedId(), bubbleClass: V.phase === "ended" ? "game ended" : "game", cornerHTML: roleChipHTML() })
+    + (wolfSide ? '<aside class="ov-side ov-wolf">' + wolfSide + '</aside>' : '')
     + '</div></div>';
   app.innerHTML = html;
   bindChat();
