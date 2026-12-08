@@ -436,9 +436,32 @@
       .ov-bubble .actpanel, .ov-bubble .waitpanel{ margin-top:12px; text-align:left; }
       .ov-bubble .warnbox{ margin-top:12px; }
       .ov-bubble .roomcode .code{ font-size:38px; }
-      .ov-lobby .ov-stage{ min-height:680px; }
+      .ov-lobby .ov-stage{ min-height:820px; }
       .ov-bubble .stepper{ padding:7px 0; }
       .ov-bubble .stepper .sdesc{ display:none; }
+      /* Sảnh chờ: bảng chủ phòng gọn, căn giữa — không che tên (xem ghi chú ở .ov-corner).
+         Bảng sau khi gọn còn ~400px, trong sân 820px thì mép trên cách tên ghế
+         trên cùng ~35px, mép dưới cách tên ghế dưới cùng hơn 100px. */
+      .ov-lobby .ov-bubble{ width:min(440px,60%); max-height:68%; padding:12px 14px; }
+      .ov-bubble .steprows{ display:grid; grid-template-columns:1fr 1fr; column-gap:14px; }
+      .ov-bubble .steprows .stepper{ padding:4px 0; }
+      .ov-bubble .steprows .stepper .sinfo{ gap:7px; }
+      .ov-bubble .stepper .sicon{ width:24px; height:24px; }
+      .ov-bubble .stepper .sbtn{ width:30px; height:30px; font-size:18px; border-radius:9px; }
+      .ov-bubble .stepper .snum{ min-width:22px; font-size:16px; }
+      .ov-bubble .stepper .sname{ font-size:14.5px; }
+      .ov-bubble .flabel{ margin:8px 0 4px; }
+      .ov-bubble .seg{ margin-top:8px; }
+      .ov-bubble .seg button{ min-height:38px; }
+      /* Thẻ mã phòng + link mời ở góc trên-trái của sân — hiện cho mọi người.
+         Đặt ở góc vì vòng oval không chạm tới góc sân: ghế trên cùng nằm ở 13%
+         chiều cao sân, còn thẻ này chỉ cao ~40px nên không che tên/ghế nào. */
+      .ov-corner{ position:absolute; top:10px; left:10px; z-index:6; display:flex; align-items:center; gap:8px; background:rgba(19,28,51,.93); border:1px solid var(--amber); border-radius:12px; padding:5px 10px; box-shadow:0 8px 20px rgba(0,0,0,.4); }
+      .ov-corner .ccode{ font-family:"Be Vietnam Pro", system-ui, sans-serif; font-size:18px; font-weight:900; letter-spacing:.1em; color:var(--amber); white-space:nowrap; }
+      .ov-corner .btn{ min-height:30px; padding:5px 10px; font-size:13px; border-radius:9px; white-space:nowrap; }
+      /* Thẻ chờ gọn cho người không phải chủ phòng: chỉ dòng chờ + nút rời phòng */
+      .ov-lobby .ov-bubble.compact{ top:50%; transform:translate(-50%,-50%); width:min(340px,86%); max-height:66%; padding:14px 16px; }
+      .ov-bubble.compact .waitpanel{ margin-top:10px; padding:12px; }
       @media (min-width:1000px){
         .wrap.game-fit .ov-shell{ flex:1; min-height:0; margin-top:0; }
         .wrap.game-fit .ov-body{ flex:1; min-height:0; }
@@ -448,13 +471,28 @@
       @media (max-width:999px){
         .ov-body{ flex-direction:column; }
         .ov-stage{ order:1; flex:none; height:560px; min-height:0; }
-        .ov-lobby .ov-stage{ min-height:0; }
+        .ov-lobby .ov-stage{ min-height:0; height:700px; }
+        .ov-lobby .ov-bubble{ top:26%; transform:translate(-50%,0); width:min(440px,88%); max-height:58%; }
+        .ov-lobby .ov-bubble.compact{ top:50%; transform:translate(-50%,-50%); }
+        .ov-corner{ top:4px; left:6px; gap:6px; padding:3px 8px; }
+        .ov-corner .ccode{ font-size:16px; }
+        .ov-corner .btn{ min-height:24px; padding:3px 8px; font-size:12px; }
         .ov-side{ order:2; width:100%; border-right:none; border-top:1px solid var(--line); }
         .ov-side .chatlist{ max-height:260px; }
       }
       @media (max-width:640px){
         .ov-stage{ height:520px; }
+        .ov-lobby .ov-stage{ height:600px; }
         .ov-bubble{ width:88%; padding:13px; }
+        .ov-bubble .steprows{ grid-template-columns:1fr; }
+        /* Điện thoại: sân hẹp nên bong bóng rộng sẽ che tên 2 bên và tên dưới —
+           thu hẹp còn ~55% và giới hạn cao 58%, neo ở 26% để vừa đúng khoảng
+           trống giữa tên trên và tên dưới; bảng cuộn trong khi cần. */
+        .ov-lobby .ov-bubble{ width:min(250px,55%); top:26%; max-height:58%; }
+        .ov-lobby .ov-bubble.compact{ width:min(250px,55%); }
+        .ov-corner{ top:4px; left:4px; gap:5px; padding:3px 6px; }
+        .ov-corner .ccode{ font-size:15px; }
+        .ov-corner .btn{ min-height:24px; padding:3px 7px; font-size:11.5px; }
         .ov-seat{ width:88px; }
         .ov-seat .avatar2{ width:54px; height:54px; }
         .ov-seat .avatar2 .aemoji{ font-size:26px; }
@@ -739,7 +777,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v21";
+var APP_VERSION = "v22";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -2274,7 +2312,9 @@ function ovalStageHTML(bubbleInner, opts){
     var pos = ovalPos(i, slots);
     html += (i < players.length) ? seatHTML(players[i], pos, opts) : emptySeatHTML(pos);
   }
-  html += '<div class="ov-bubble">'+bubbleInner+'</div></div>';
+  html += '<div class="ov-bubble'+(opts.compactBubble ? ' compact' : '')+'">'+bubbleInner+'</div>';
+  if(opts.cornerHTML) html += opts.cornerHTML;
+  html += '</div>';
   return html;
 }
 function phaseTitleSub(){
@@ -2312,40 +2352,40 @@ function renderLobby(){
   app.classList.add("ov-wide");
   var n = V.players.length;
   var cfg = V.config, total = cfg.wolf + cfg.seer + cfg.guard + cfg.witch + cfg.hunter, villagers = n - total;
-  // Bong bóng giữa sân: mã phòng + bộ vai + nút bắt đầu
+  // Góc sân: thẻ mã phòng + link mời — hiện cho mọi người (ai cũng mời bạn được)
+  var corner = '<div class="ov-corner"><span class="ccode">'+esc(V.code)+'</span>'
+    + '<button type="button" class="btn btn-amber" id="btn-copy">Copy mã phòng</button>'
+    + '<button type="button" class="btn" id="btn-invite">Sao chép link mời</button></div>';
+  // Bong bóng giữa sân: CHỈ chủ phòng thấy bảng chỉnh vai; người khác chỉ thấy thẻ chờ gọn
   var bub = '';
-  bub += '<div class="roomcode"><div class="lbl">Mã phòng — gửi cho bạn bè</div><div class="code">'+esc(V.code)+'</div></div>';
-  bub += '<div class="row" style="margin-top:10px;"><button type="button" class="btn btn-amber" id="btn-copy">Copy mã phòng</button><button type="button" class="btn" id="btn-invite">Sao chép link mời</button></div>';
-  bub += '<p class="muted small" style="margin-top:8px; text-align:center;">Gửi link mời cho bạn bè — họ bấm vào link là vào thẳng phòng này, không cần gõ mã.</p>';
-  bub += '<h3 style="margin-top:14px; text-align:left;">Bộ vai của ván</h3>';
   if(V.you.isHost){
+    bub += '<h3 style="margin-top:2px; text-align:left;">Bộ vai của ván</h3>';
     bub += '<p class="muted small" style="text-align:left;">Chạm + / − để chỉnh. Dân Làng sẽ tự lấp đầy số người còn lại.</p>';
+    var steps = '';
     [["wolf","wolf"],["seer","seer"],["guard","guard"],["witch","witch"],["hunter","hunter"]].forEach(function(pair){
       var r = pair[0], R = ROLES[r];
-      bub += '<div class="stepper"><div class="sinfo"><span class="sicon role-'+r+'" style="color:inherit;"><span class="role-'+r+'"><span class="ricon" style="display:block;width:30px;height:30px;">'+R.icon+'</span></span></span>'
+      steps += '<div class="stepper"><div class="sinfo"><span class="sicon role-'+r+'" style="color:inherit;"><span class="role-'+r+'"><span class="ricon" style="display:block;width:24px;height:24px;">'+R.icon+'</span></span></span>'
         + '<span><span class="sname">'+R.name+'</span><br/><span class="sdesc">'+esc(R.desc)+'</span></span></div>'
         + '<div class="sctrl"><button type="button" class="sbtn" data-role="'+r+'" data-d="-1" aria-label="Giảm">−</button><span class="snum">'+cfg[r]+'</span><button type="button" class="sbtn" data-role="'+r+'" data-d="1" aria-label="Tăng">+</button></div></div>';
     });
-    bub += '<div class="stepper"><div class="sinfo"><span style="display:block;width:30px;height:30px;" class="role-villager"><span class="ricon" style="display:block;width:30px;height:30px;">'+ROLES.villager.icon+'</span></span>'
+    steps += '<div class="stepper"><div class="sinfo"><span style="display:block;width:24px;height:24px;" class="role-villager"><span class="ricon" style="display:block;width:24px;height:24px;">'+ROLES.villager.icon+'</span></span>'
       + '<span><span class="sname">Dân Làng</span><br/><span class="sdesc">Tự động = số người − các vai trên</span></span></div>'
       + '<div class="sctrl"><span class="snum">'+villagers+'</span></div></div>';
+    bub += '<div class="steprows">'+steps+'</div>';
     bub += '<label class="flabel" for="inp-discuss" style="text-align:left;">Thời gian thảo luận ban ngày</label>';
     bub += '<div class="seg" id="discuss-seg">'
       + [60,120,180,300].map(function(s){ return '<button type="button" data-sec="'+s+'" class="'+(V.discussSec===s?"on":"")+'">'+(s/60)+' phút</button>'; }).join("")
       + '</div>';
-    bub += '<button type="button" class="btn btn-ghost btn-block" id="btn-suggest" style="margin-top:12px;">Đặt cấu hình gợi ý cho '+n+' người</button>';
+    bub += '<button type="button" class="btn btn-ghost btn-block" id="btn-suggest" style="margin-top:8px;">Đặt cấu hình gợi ý cho '+n+' người</button>';
   } else {
-    bub += '<p class="muted" style="line-height:1.7; text-align:left;">'
-      + 'Ma Sói × '+cfg.wolf+' · Tiên Tri × '+cfg.seer+' · Bảo Vệ × '+cfg.guard+' · Phù Thủy × '+cfg.witch+' · Thợ Săn × '+cfg.hunter+' · Dân Làng × '+villagers+'<br/>'
-      + 'Thảo luận ban ngày: '+(V.discussSec/60)+' phút. Chờ chủ phòng bắt đầu…</p>';
+    bub += '<div class="waitpanel"><span class="big">Bạn đã vào phòng!</span><br/>Chờ chủ phòng chia vai và bắt đầu ván. Đừng thoát trang nhé.</div>';
   }
   if(n < 6) bub += '<p class="muted" style="margin-top:10px;">Cần tối thiểu <b style="color:var(--text)">6 người</b> để bắt đầu. Đang có '+n+' người.</p>';
   if(V.you.isHost){
     var canStart = n >= 6 && n <= 12 && cfg.wolf >= 1 && villagers >= 1;
-    bub += '<button type="button" class="btn btn-red btn-block btn-big" id="btn-start" style="margin-top:14px;" '+(canStart ? "" : "disabled")+'>Bắt đầu ván — chia vai ngẫu nhiên</button>';
+    bub += '<button type="button" class="btn btn-red btn-block btn-big" id="btn-start" style="margin-top:10px;" '+(canStart ? "" : "disabled")+'>Bắt đầu ván — chia vai ngẫu nhiên</button>';
     if(!canStart) bub += '<p class="muted small" style="text-align:center; margin-top:8px;">'+(n < 6 ? "Chưa đủ 6 người." : villagers < 1 ? "Phải chừa ít nhất 1 Dân Làng." : "Cần ít nhất 1 Ma Sói.")+'</p>';
   } else {
-    bub += '<div class="waitpanel"><span class="big">Bạn đã vào phòng!</span><br/>Chờ chủ phòng chia vai và bắt đầu ván. Đừng thoát trang nhé.</div>';
     bub += '<button type="button" class="btn btn-ghost btn-block" id="btn-leave" style="margin-top:12px;">Rời phòng</button>';
   }
   // Cột trái: chat + lưu ý + đóng phòng (chủ phòng)
@@ -2354,12 +2394,12 @@ function renderLobby(){
   if(V.you.isHost) side += hostBarHTML('<button type="button" class="btn btn-ghost btn-block" id="btn-close">Đóng phòng</button>');
   var html = '<div class="ov-shell ov-lobby">' + ovTopHTML("lobby")
     + '<div class="ov-body"><aside class="ov-side">' + side + '</aside>'
-    + ovalStageHTML(bub, { lobby: true, kickable: V.you.isHost })
+    + ovalStageHTML(bub, { lobby: true, kickable: V.you.isHost, compactBubble: !V.you.isHost, cornerHTML: corner })
     + '</div></div>';
   html += '<details class="rules card"><summary>Xem vai trò &amp; cách chơi từng vai</summary><div class="rbody">'+roleGalleryInnerHTML()+'</div></details>';
   app.innerHTML = html;
   bindChat();
-  $("#btn-copy").addEventListener("click", copyCode);
+  var cpBtn = $("#btn-copy"); if(cpBtn) cpBtn.addEventListener("click", copyCode);
   var invBtn = $("#btn-invite"); if(invBtn) invBtn.addEventListener("click", copyInviteLink);
   bindGrid(function(){});
   if(V.you.isHost){
