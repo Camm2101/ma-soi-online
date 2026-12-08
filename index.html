@@ -835,7 +835,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v27";
+var APP_VERSION = "v28";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -1386,6 +1386,7 @@ function reRegisterHost(){
    vì chỉ báo "không kết nối được" chung chung như các bản trước. */
 var JOIN_MAX_ATTEMPTS = 4;
 var joinDiag = null;
+var joinNoRoom = false; // đã từng nhận EXPIRE (peer-unavailable) trong lần vào phòng này — dùng để báo đúng lỗi khi bỏ cuộc (đã thử cả hai máy chủ mà vẫn không có phòng)
 function diagReset(){
   joinDiag = { code: me.code, broker: "chưa nối", stage: "khởi tạo", ice: "", lastErr: "" };
 }
@@ -1448,14 +1449,18 @@ function giveUpJoin(){
   if(gconn){ try{ gconn.close(); }catch(e){} gconn = null; }
   if(peer){ try{ peer.destroy(); }catch(e){} peer = null; }
   connState = "off"; me.mode = "home";
-  ui.joinErr = "Không kết nối được tới chủ phòng " + me.code + " sau " + JOIN_MAX_ATTEMPTS + " lần thử. Kiểm tra lại giúp: (1) chủ phòng còn mở phòng, còn mạng và ĐÃ TẢI LẠI TRANG ở bản mới nhất chưa — khách cũng tải lại trang; (2) mã phòng gõ đúng từng ký tự chưa (mã vẫn còn sẵn trong ô); (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebRTC; (4) thử tắt VPN hoặc đổi Wi-Fi/4G; (5) nếu hai máy KHÁC mạng (ví dụ điện thoại dùng 4G, chủ phòng dùng Wi-Fi nhà) mà vẫn kẹt ở bước ICE: cặp mạng này cần máy chủ trung chuyển TURN mới nối được, mà hiện game chưa có TURN nào còn hoạt động đã kiểm chứng — chơi cùng một mạng Wi-Fi với chủ phòng là vào được ngay. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
+  if(joinNoRoom){
+    ui.joinErr = "Máy chủ tín hiệu báo KHÔNG có phòng nào đăng ký mã " + me.code + " trên cả máy chủ chính lẫn máy chủ dự phòng — chủ phòng có thể đã thoát / đóng phòng, hoặc mã đã đổi. Đối chiếu lại từng ký tự của mã với mã trên máy chủ phòng rồi thử lại. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
+  } else {
+    ui.joinErr = "Không kết nối được tới chủ phòng " + me.code + " sau " + JOIN_MAX_ATTEMPTS + " lần thử trên mỗi máy chủ tín hiệu (chính + dự phòng). Kiểm tra lại giúp: (1) chủ phòng còn mở phòng, còn mạng và ĐÃ TẢI LẠI TRANG ở bản mới nhất chưa — khách cũng tải lại trang; (2) mã phòng gõ đúng từng ký tự chưa (mã vẫn còn sẵn trong ô); (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebRTC; (4) thử tắt VPN hoặc đổi Wi-Fi/4G; (5) nếu hai máy KHÁC mạng (ví dụ điện thoại dùng 4G, chủ phòng dùng Wi-Fi nhà) mà vẫn kẹt ở bước ICE: cặp mạng này cần máy chủ trung chuyển TURN mới nối được, mà hiện game chưa có TURN nào còn hoạt động đã kiểm chứng — chơi cùng một mạng Wi-Fi với chủ phòng là vào được ngay. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
+  }
   renderHome();
 }
 function joinRoom(){
   if(!peerLibOk()){ ui.joinErr = "Thư viện kết nối chưa sẵn sàng trong trang. Tải lại trang rồi vào phòng lại; nếu vẫn lỗi, mở link bằng Chrome/Safari thật thay vì trình duyệt nhúng của Zalo/Messenger/Facebook."; renderHome(); return; }
   ui.joinErr = ""; chatMsgs = []; wolfChatMsgs = []; ui.chatDraft = ""; ui.wolfChatDraft = ""; ui.revealedKey = "";
   stopJoin(); stopCreate();
-  joining = true; joinAttempts = 0; peerOpened = false;
+  joining = true; joinAttempts = 0; peerOpened = false; joinNoRoom = false;
   diagReset();
   connState = "connecting"; renderHome(); setConn("connecting");
   attemptJoin();
@@ -1475,19 +1480,24 @@ function startJoinPeer(opts){
   myPeer.on("error", function(err){
     var type = err && err.type ? err.type : "unknown";
     diagSet("lastErr", "peer/" + type);
-    if(type === "peer-unavailable"){
-      // Máy chủ tín hiệu trả EXPIRE: KHÔNG có peer nào đăng ký đúng ID này.
-      // Đây là bằng chứng mã khách gọi không khớp ID chủ phòng đã đăng ký
-      // (gõ sai mã, chủ phòng đã thoát, hoặc chủ phòng đang chạy bản cũ chưa tải lại).
-      connState = "off";
-      if(me.mode === "guest"){ scheduleReconnect(); return; }
-      stopJoin();
-      if(peer){ try{ peer.destroy(); }catch(e){} peer = null; }
-      me.mode = "home";
-      ui.joinErr = "Máy chủ báo KHÔNG có phòng nào đăng ký mã " + me.code + " — tức mã bạn gọi không khớp ID chủ phòng đã đăng ký, hoặc chủ phòng đã thoát / chưa tải lại trang ở bản mới nhất. Đối chiếu lại từng ký tự của mã với mã trên máy chủ phòng rồi thử lại. " + diagText();
-      renderHome(); return;
+    // Đang ở trong phòng (đã nhận view của chủ phòng): chủ phòng biến mất khỏi
+    // máy chủ tín hiệu — dùng cơ chế nối lại của khách trong phòng, không bỏ cuộc.
+    if(type === "peer-unavailable" && me.mode === "guest"){ scheduleReconnect(); return; }
+    // Đang vào phòng lần đầu: KHÔNG bỏ cuộc ngay khi máy chủ trả EXPIRE
+    // ("peer-unavailable" = không có phòng đăng ký mã này TRÊN MÁY CHỦ ĐANG
+    // THỬ). Hai khả năng: (1) chủ phòng đang đăng ký lại sau khi rớt tín hiệu
+    // — thử lại vài lần sẽ gặp; (2) chủ phòng đã rơi sang máy chủ dự phòng
+    // (0.peerjs.com) sau khi máy chủ chính rớt — khách phải thử cả máy chủ
+    // dự phòng mới gặp. Bản cũ bỏ cuộc ngay tại đây (stopJoin + hộp lỗi)
+    // nên không bao giờ thử máy chủ dự phòng — đúng lỗi phòng SOI-7WCP:
+    // chủ phòng hiện "Đã kết nối" (đã đăng ký lại ở máy chủ dự phòng) mà
+    // khách gọi mã ở máy chủ chính, nhận EXPIRE rồi bỏ cuộc luôn.
+    // Đi qua failJoinAttempt để thử lại + tự chuyển máy chủ sau 4 lần.
+    if(joining && peer === myPeer){
+      if(type === "peer-unavailable") joinNoRoom = true;
+      failJoinAttempt("peer/" + type);
+      return;
     }
-    if(joining){ if(peer === myPeer) failJoinAttempt("peer/" + type); return; }
     if(!V && connState !== "on") { connState = "off"; renderHome(); }
   });
   myPeer.on("disconnected", function(){
@@ -1685,7 +1695,7 @@ function hostHandleWolfChat(p, rawText){
 }
 function hostLog(tag, text){ H.log.unshift({ tag:tag, text:text }); if(H.log.length > 40) H.log.length = 40; }
 function configTotal(){ var c = H.config; return c.wolf + c.seer + c.guard + c.witch + c.hunter; }
-function villagerCount(){ return H.players.length - configTotal(); }
+function villagerCount(){ return Math.max(0, H.players.length - configTotal()); }
 /* ===== Giới hạn 60 giây (1 phút) cho mỗi lượt dùng chức năng — host đếm để mọi máy đồng bộ ===== */
 var ACTION_LIMIT_SEC = 60;
 function clearActionTimer(){
@@ -2478,7 +2488,7 @@ function renderLobby(){
   app.classList.remove("game-fit");
   app.classList.add("ov-wide");
   var n = V.players.length;
-  var cfg = V.config, total = cfg.wolf + cfg.seer + cfg.guard + cfg.witch + cfg.hunter, villagers = n - total;
+  var cfg = V.config, total = cfg.wolf + cfg.seer + cfg.guard + cfg.witch + cfg.hunter, villagers = Math.max(0, n - total);
   // Góc sân: thẻ mã phòng + link mời — hiện cho mọi người (ai cũng mời bạn được)
   var corner = '<div class="ov-corner"><span class="ccode">'+esc(V.code)+'</span>'
     + '<button type="button" class="btn btn-amber" id="btn-copy">Copy mã phòng</button>'
@@ -2553,7 +2563,7 @@ function hostSetConfig(role, d){
   var next = H.config[role] + d;
   if(next < 0 || next > maxMap[role]) return;
   H.config[role] = next;
-  if(villagerCount() < 0) H.config[role] -= d; // không cho vượt quá số người
+  if(H.players.length - configTotal() < 0) H.config[role] -= d; // không cho vượt quá số người (tính thô, vì villagerCount() đã kẹp về 0)
   pushViews();
 }
 function hostSuggest(){
