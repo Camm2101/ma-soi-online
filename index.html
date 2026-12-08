@@ -462,6 +462,28 @@
       /* Thẻ chờ gọn cho người không phải chủ phòng: chỉ dòng chờ + nút rời phòng */
       .ov-lobby .ov-bubble.compact{ top:50%; transform:translate(-50%,-50%); width:min(340px,86%); max-height:66%; padding:14px 16px; }
       .ov-bubble.compact .waitpanel{ margin-top:10px; padding:12px; }
+      /* Trong ván: bong bóng giữa gọn (chỉ tiêu đề + hành động/chờ) — thẻ vai và
+         bảng bầy sói đã dời ra ngoài nên bong bóng không còn che ghế/tên. Khi
+         kết thúc ván thì bong bóng rộng lại để đọc bảng lật bài. */
+      .ov-bubble.game{ width:min(400px,62%); max-height:38%; padding:14px 16px; top:48%; }
+      .ov-bubble.game .actpanel, .ov-bubble.game .waitpanel{ margin-top:10px; }
+      .ov-bubble.game.ended{ width:min(540px,84%); max-height:88%; }
+      .ov-side .wolfpanel{ margin-top:0; flex:none; }
+      /* Chip thẻ vai ở góc phải sân (trong ván): mặt úp là đầu lâu, chạm để lật
+         xem huy hiệu + tên vai; chạm lần nữa mở thẻ chi tiết. Mặc định chỉ 72px
+         ở góc phải — vùng này vòng oval không chạm tới nên không che ghế/tên. */
+      .rolechip{ position:absolute; top:10px; right:10px; z-index:7; width:72px; cursor:pointer; perspective:1100px; }
+      .rolechip .rolecard{ min-height:0; width:72px; height:72px; }
+      .rolechip .roleface{ padding:4px; gap:1px; border-radius:14px; }
+      .rolechip .roleface .ricon{ width:38px; height:38px; }
+      .rolechip .roleface .rname{ font-size:11.5px; }
+      .rolechip .roleface .tap{ font-size:9px; }
+      .rolechip .role-detail{ display:none; position:absolute; top:80px; right:0; width:240px; background:rgba(19,28,51,.97); border:1.5px solid var(--amber); border-radius:14px; padding:12px 14px; text-align:left; box-shadow:0 14px 30px rgba(0,0,0,.5); z-index:8; }
+      .rolechip.open .role-detail{ display:block; }
+      .rolechip .role-detail .rd-head{ display:flex; align-items:center; gap:8px; }
+      .rolechip .role-detail .rd-head b{ font-size:15px; }
+      .rolechip .role-detail .rdesc{ color:var(--muted); font-size:13px; line-height:1.55; margin-top:8px; }
+      .rolechip .role-detail .tap{ color:var(--muted); font-size:12px; margin-top:8px; text-align:center; }
       @media (min-width:1000px){
         .wrap.game-fit .ov-shell{ flex:1; min-height:0; margin-top:0; }
         .wrap.game-fit .ov-body{ flex:1; min-height:0; }
@@ -490,7 +512,12 @@
            trống giữa tên trên và tên dưới; bảng cuộn trong khi cần. */
         .ov-lobby .ov-bubble{ width:min(250px,55%); top:26%; max-height:58%; }
         .ov-lobby .ov-bubble.compact{ width:min(250px,55%); }
+        .ov-bubble.game{ width:min(250px,55%); }
         .ov-corner{ top:4px; left:4px; gap:5px; padding:3px 6px; }
+        .rolechip{ top:6px; right:6px; width:48px; }
+        .rolechip .rolecard{ width:48px; height:48px; }
+        .rolechip .roleface .ricon{ width:24px; height:24px; }
+        .rolechip .role-detail{ top:56px; width:min(240px,72vw); }
         .ov-corner .ccode{ font-size:15px; }
         .ov-corner .btn{ min-height:24px; padding:3px 7px; font-size:11.5px; }
         .ov-seat{ width:88px; }
@@ -617,15 +644,21 @@ var SVG = {
   crosshair: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="100%" height="100%"><circle cx="12" cy="12" r="9"/><line x1="12" y1="3" x2="12" y2="8"/><line x1="12" y1="16" x2="12" y2="21"/><line x1="3" y1="12" x2="8" y2="12"/><line x1="16" y1="12" x2="21" y2="12"/><circle cx="12" cy="12" r="1.4" fill="currentColor"/></svg>',
   home: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="100%" height="100%"><path d="M3 9l9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><path d="M9 22V12h6v10"/></svg>',
   skull: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="100%" height="100%"><path d="M12 2a8 8 0 0 0-8 8c0 2.9 1.6 4.9 3 6v3a1 1 0 0 0 1 1h8a1 1 0 0 0 1-1v-3c1.4-1.1 3-3.1 3-6a8 8 0 0 0-8-8z"/><circle cx="9" cy="11" r="1.3" fill="currentColor"/><circle cx="15" cy="11" r="1.3" fill="currentColor"/></svg>',
-  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="100%" height="100%"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>'
+  sun: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" width="100%" height="100%"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>',
+  medalWolf: '<svg viewBox="0 0 48 48" width="100%" height="100%"> <defs> <radialGradient id="d-wolf-ring" cx="50%" cy="35%" r="70%"><stop offset="0%" stop-color="#f7d67f"/><stop offset="60%" stop-color="#eec25e"/><stop offset="100%" stop-color="#8a6a14"/></radialGradient> <radialGradient id="d-wolf-bg" cx="50%" cy="38%" r="75%"><stop offset="0%" stop-color="#2b3c60"/><stop offset="100%" stop-color="#0c1226"/></radialGradient> <mask id="d-wolf-cm"><circle cx="41" cy="7.5" r="4.2" fill="#fff"/><circle cx="43" cy="6" r="3.8" fill="#000"/></mask> </defs> <circle cx="24" cy="24" r="23" fill="url(#d-wolf-ring)"/> <circle cx="24" cy="24" r="20" fill="url(#d-wolf-bg)"/> <circle cx="24" cy="24" r="19" fill="none" stroke="#eec25e" stroke-width="1.4" stroke-dasharray="0.1 4.6" stroke-linecap="round"/> <circle cx="24" cy="24" r="17.4" fill="none" stroke="#eec25e" stroke-opacity=".35" stroke-width=".7"/> <circle cx="41" cy="7.5" r="4.2" fill="#eec25e" mask="url(#d-wolf-cm)"/> <g fill="#ff8589"> <path d="M15.5 15 L13 5.5 L22.5 10.5 Z"/> <path d="M32.5 15 L35 5.5 L25.5 10.5 Z"/> <path d="M24 9 C17 9 12.5 14.5 12.5 21 C12.5 28 17.5 36 24 39.5 C30.5 36 35.5 28 35.5 21 C35.5 14.5 31 9 24 9 Z"/> </g> <g fill="#0c1226"> <path d="M17.5 20.5 L21 21.5 L17.8 22.6 Z"/> <path d="M30.5 20.5 L27 21.5 L30.2 22.6 Z"/> <path d="M21.8 33.5 L26.2 33.5 L24 36.8 Z"/> </g> <g stroke="#c94f55" stroke-width="1" stroke-linecap="round"> <path d="M20.5 13.5 L21.5 17"/><path d="M24 12.5 L24 16.5"/><path d="M27.5 13.5 L26.5 17"/> </g> </svg>',
+  medalSeer: '<svg viewBox="0 0 48 48" width="100%" height="100%"> <defs> <radialGradient id="d-seer-ring" cx="50%" cy="35%" r="70%"><stop offset="0%" stop-color="#f7d67f"/><stop offset="60%" stop-color="#eec25e"/><stop offset="100%" stop-color="#8a6a14"/></radialGradient> <radialGradient id="d-seer-bg" cx="50%" cy="38%" r="75%"><stop offset="0%" stop-color="#2b3c60"/><stop offset="100%" stop-color="#0c1226"/></radialGradient> <radialGradient id="d-seer-ball" cx="42%" cy="35%" r="70%"><stop offset="0%" stop-color="#e2ccff"/><stop offset="55%" stop-color="#b18cff"/><stop offset="100%" stop-color="#6a3fb8"/></radialGradient> </defs> <circle cx="24" cy="24" r="23" fill="url(#d-seer-ring)"/> <circle cx="24" cy="24" r="20" fill="url(#d-seer-bg)"/> <circle cx="24" cy="24" r="19" fill="none" stroke="#eec25e" stroke-width="1.4" stroke-dasharray="0.1 4.6" stroke-linecap="round"/> <circle cx="24" cy="24" r="17.4" fill="none" stroke="#eec25e" stroke-opacity=".35" stroke-width=".7"/> <circle cx="24" cy="19" r="11" fill="url(#d-seer-ball)"/> <ellipse cx="20" cy="15" rx="3" ry="2" fill="#fff" opacity=".55" transform="rotate(-25 20 15)"/> <g fill="#fff"> <path d="M24 12.5 l.9 2.3 2.3.9 -2.3.9 -.9 2.3 -.9-2.3 -2.3-.9 2.3-.9z"/> <path d="M29 18 l.6 1.6 1.6.6 -1.6.6 -.6 1.6 -.6-1.6 -1.6-.6 1.6-.6z"/> </g> <path d="M14 30 Q24 37 34 30 L31.5 33.5 Q24 37.5 16.5 33.5 Z" fill="#eec25e"/> <rect x="19" y="35" width="10" height="2.6" rx="1.3" fill="#eec25e"/> <circle cx="15" cy="38.5" r="1.2" fill="#eec25e"/><circle cx="33" cy="38.5" r="1.2" fill="#eec25e"/> <g fill="#eec25e"> <path d="M10 12 l.7 1.8 1.8.7 -1.8.7 -.7 1.8 -.7-1.8 -1.8-.7 1.8-.7z"/> <path d="M38 24 l.6 1.5 1.5.6 -1.5.6 -.6 1.5 -.6-1.5 -1.5-.6 1.5-.6z"/> </g> </svg>',
+  medalGuard: '<svg viewBox="0 0 48 48" width="100%" height="100%"> <defs> <radialGradient id="d-guard-ring" cx="50%" cy="35%" r="70%"><stop offset="0%" stop-color="#f7d67f"/><stop offset="60%" stop-color="#eec25e"/><stop offset="100%" stop-color="#8a6a14"/></radialGradient> <radialGradient id="d-guard-bg" cx="50%" cy="38%" r="75%"><stop offset="0%" stop-color="#2b3c60"/><stop offset="100%" stop-color="#0c1226"/></radialGradient> <linearGradient id="d-guard-sh" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#8ec4fa"/><stop offset="100%" stop-color="#2f6fb8"/></linearGradient> </defs> <circle cx="24" cy="24" r="23" fill="url(#d-guard-ring)"/> <circle cx="24" cy="24" r="20" fill="url(#d-guard-bg)"/> <circle cx="24" cy="24" r="19" fill="none" stroke="#eec25e" stroke-width="1.4" stroke-dasharray="0.1 4.6" stroke-linecap="round"/> <circle cx="24" cy="24" r="17.4" fill="none" stroke="#eec25e" stroke-opacity=".35" stroke-width=".7"/> <path d="M24 3.5 L26.2 6 L25 13 L23 13 L21.8 6 Z" fill="#e8e4d8"/> <rect x="19.5" y="13" width="9" height="2.2" rx="1" fill="#eec25e"/> <path d="M24 11 L36.5 15.5 V25 C36.5 32 30.5 37.5 24 40.5 C17.5 37.5 11.5 32 11.5 25 V15.5 Z" fill="url(#d-guard-sh)"/> <path d="M24 14.5 L33.5 18 V25 C33.5 30.5 29.3 34.8 24 37.5 C18.7 34.8 14.5 30.5 14.5 25 V18 Z" fill="none" stroke="#eec25e" stroke-width="1" stroke-opacity=".85"/> <path d="M24 21 l1.6 3.4 3.7.5 -2.7 2.6 .7 3.7 -3.3-1.8 -3.3 1.8 .7-3.7 -2.7-2.6 3.7-.5z" fill="#eec25e"/> </svg>',
+  medalWitch: '<svg viewBox="0 0 48 48" width="100%" height="100%"> <defs> <radialGradient id="d-witch-ring" cx="50%" cy="35%" r="70%"><stop offset="0%" stop-color="#f7d67f"/><stop offset="60%" stop-color="#eec25e"/><stop offset="100%" stop-color="#8a6a14"/></radialGradient> <radialGradient id="d-witch-bg" cx="50%" cy="38%" r="75%"><stop offset="0%" stop-color="#2b3c60"/><stop offset="100%" stop-color="#0c1226"/></radialGradient> <linearGradient id="d-witch-fl" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#8ce8b4"/><stop offset="100%" stop-color="#2f9e68"/></linearGradient> <mask id="d-witch-cm"><circle cx="39" cy="8" r="4.5" fill="#fff"/><circle cx="41" cy="6.5" r="4" fill="#000"/></mask> </defs> <circle cx="24" cy="24" r="23" fill="url(#d-witch-ring)"/> <circle cx="24" cy="24" r="20" fill="url(#d-witch-bg)"/> <circle cx="24" cy="24" r="19" fill="none" stroke="#eec25e" stroke-width="1.4" stroke-dasharray="0.1 4.6" stroke-linecap="round"/> <circle cx="24" cy="24" r="17.4" fill="none" stroke="#eec25e" stroke-opacity=".35" stroke-width=".7"/> <circle cx="39" cy="8" r="4.5" fill="#eec25e" mask="url(#d-witch-cm)"/> <rect x="20" y="5.5" width="8" height="3" rx="1" fill="#c89b5a"/> <path d="M20.5 8.5 h7 v6 l4.5 8.5 a10.5 10.5 0 1 1 -16 0 l4.5 -8.5 z" fill="url(#d-witch-fl)"/> <path d="M18.5 27 Q24 25 29.5 27" fill="none" stroke="#d8ffe9" stroke-width="1.4" stroke-linecap="round"/> <circle cx="21" cy="30.5" r="1.2" fill="#d8ffe9" opacity=".85"/> <circle cx="25" cy="32" r="1.5" fill="#d8ffe9" opacity=".85"/> <circle cx="28" cy="29.5" r="1" fill="#d8ffe9" opacity=".85"/> <g fill="#eec25e"><path d="M10 14 l.7 1.8 1.8.7 -1.8.7 -.7 1.8 -.7-1.8 -1.8-.7 1.8-.7z"/></g> </svg>',
+  medalHunter: '<svg viewBox="0 0 48 48" width="100%" height="100%"> <defs> <radialGradient id="d-hunt-ring" cx="50%" cy="35%" r="70%"><stop offset="0%" stop-color="#f7d67f"/><stop offset="60%" stop-color="#eec25e"/><stop offset="100%" stop-color="#8a6a14"/></radialGradient> <radialGradient id="d-hunt-bg" cx="50%" cy="38%" r="75%"><stop offset="0%" stop-color="#2b3c60"/><stop offset="100%" stop-color="#0c1226"/></radialGradient> </defs> <circle cx="24" cy="24" r="23" fill="url(#d-hunt-ring)"/> <circle cx="24" cy="24" r="20" fill="url(#d-hunt-bg)"/> <circle cx="24" cy="24" r="19" fill="none" stroke="#eec25e" stroke-width="1.4" stroke-dasharray="0.1 4.6" stroke-linecap="round"/> <circle cx="24" cy="24" r="17.4" fill="none" stroke="#eec25e" stroke-opacity=".35" stroke-width=".7"/> <path d="M15 7 Q33 24 15 41" fill="none" stroke="#eec25e" stroke-width="2.6" stroke-linecap="round"/> <path d="M15 7 L15 41" stroke="#e8dcc0" stroke-width=".9"/> <path d="M13 37 L35 13" stroke="#e8e4d8" stroke-width="1.8" stroke-linecap="round"/> <path d="M35 13 L29.5 13.5 L34 18.5 Z" fill="#ff8589"/> <path d="M13 37 Q9 33 10 28 Q14 31 14.5 36 Z" fill="#b18cff"/> <path d="M12 36.5 L11 29" stroke="#7a4fd0" stroke-width=".8"/> <path d="M38 8 l.7 1.8 1.8.7 -1.8.7 -.7 1.8 -.7-1.8 -1.8-.7 1.8-.7z" fill="#eec25e"/> </svg>',
+  medalVillager: '<svg viewBox="0 0 48 48" width="100%" height="100%"> <defs> <radialGradient id="d-vil-ring" cx="50%" cy="35%" r="70%"><stop offset="0%" stop-color="#f7d67f"/><stop offset="60%" stop-color="#eec25e"/><stop offset="100%" stop-color="#8a6a14"/></radialGradient> <radialGradient id="d-vil-bg" cx="50%" cy="38%" r="75%"><stop offset="0%" stop-color="#2b3c60"/><stop offset="100%" stop-color="#0c1226"/></radialGradient> </defs> <circle cx="24" cy="24" r="23" fill="url(#d-vil-ring)"/> <circle cx="24" cy="24" r="20" fill="url(#d-vil-bg)"/> <circle cx="24" cy="24" r="19" fill="none" stroke="#eec25e" stroke-width="1.4" stroke-dasharray="0.1 4.6" stroke-linecap="round"/> <circle cx="24" cy="24" r="17.4" fill="none" stroke="#eec25e" stroke-opacity=".35" stroke-width=".7"/> <g fill="#9aa3b8"><circle cx="33" cy="9" r="1.6" opacity=".9"/><circle cx="35" cy="6" r="1.3" opacity=".6"/><circle cx="32.5" cy="3.5" r="1" opacity=".4"/></g> <rect x="30" y="10" width="4.5" height="9" fill="#b07845"/> <path d="M10 26 L24 13 L38 26 Z" fill="#c98a4b"/> <rect x="13.5" y="26" width="21" height="13" fill="#e8dcc0"/> <rect x="21" y="30" width="6" height="9" rx="1" fill="#5a4632"/> <circle cx="25.5" cy="34.5" r=".8" fill="#eec25e"/> <rect x="15.5" y="29" width="4" height="4" fill="#6cb2f5"/> <rect x="28.5" y="29" width="4" height="4" fill="#6cb2f5"/> <g stroke="#b07845" stroke-width="1.4" stroke-linecap="round"> <path d="M8 40.5 h6"/><path d="M34 40.5 h6"/><path d="M9.5 37.5 v4"/><path d="M12.5 37.5 v4"/><path d="M35.5 37.5 v4"/><path d="M38.5 37.5 v4"/> </g> </svg>',
 };
 var ROLES = {
-  wolf:     { name:"Ma Sói",    icon:SVG.moon,      team:"soi", desc:"Mỗi đêm, bầy sói cùng chọn 1 người để cắn. Ban ngày giả làm dân làng, đừng để bị lộ.", how:"Ban đêm: chạm chọn nạn nhân cùng bầy — cả bầy thấy lựa chọn của nhau, hãy thống nhất 1 người. Ban ngày: nói như dân thật, đừng bênh đồng đội lộ liễu quá." },
-  seer:     { name:"Tiên Tri",  icon:SVG.eye,       team:"dan", desc:"Mỗi đêm soi 1 người để biết người đó có phải Ma Sói hay không.", how:"Mỗi đêm soi đúng 1 người, kết quả chỉ mình bạn thấy trong thẻ vai. Đừng lộ thân phận sớm — sói sẽ nhắm bạn trước." },
-  guard:    { name:"Bảo Vệ",    icon:SVG.shield,    team:"dan", desc:"Mỗi đêm bảo vệ 1 người (kể cả chính mình). Người đó sẽ không bị sói cắn chết đêm đó.", how:"Mỗi đêm chọn 1 người để che chắn, được chọn chính mình. Đoán xem sói sẽ cắn ai — thường là người nói nhiều hoặc người bị nghi là Tiên Tri." },
-  witch:    { name:"Phù Thủy",  icon:SVG.flask,     team:"dan", desc:"Có 1 bình cứu và 1 bình độc cho cả ván. Ban đêm biết ai bị sói cắn, có thể cứu họ hoặc đầu độc 1 người khác.", how:"Mỗi bình chỉ dùng 1 lần cho cả ván. Đêm xuống bạn biết ai bị cắn: cân nhắc cứu ai, và chỉ dùng độc khi khá chắc người đó là sói." },
-  hunter:   { name:"Thợ Săn",   icon:SVG.crosshair, team:"dan", desc:"Khi bị loại (bị cắn, bị độc hay bị treo cổ), được bắn 1 phát cuối kéo theo 1 người.", how:"Bạn không hành động ban đêm. Ngay khi bị loại, bạn được bắn 1 phát kéo theo 1 người bất kỳ — hoặc chọn không bắn nếu chưa chắc." },
-  villager: { name:"Dân Làng",  icon:SVG.home,      team:"dan", desc:"Không có năng lực ban đêm. Ban ngày hãy nghe, suy luận và bỏ phiếu treo đúng sói.", how:"Vũ khí của bạn là quan sát và lá phiếu: nghe ai nói mâu thuẫn, ai bênh nhau bất thường, rồi bỏ phiếu treo đúng sói vào ban ngày." }
+  wolf:     { name:"Ma Sói",    icon:SVG.medalWolf,      team:"soi", desc:"Mỗi đêm, bầy sói cùng chọn 1 người để cắn. Ban ngày giả làm dân làng, đừng để bị lộ.", how:"Ban đêm: chạm chọn nạn nhân cùng bầy — cả bầy thấy lựa chọn của nhau, hãy thống nhất 1 người. Ban ngày: nói như dân thật, đừng bênh đồng đội lộ liễu quá." },
+  seer:     { name:"Tiên Tri",  icon:SVG.medalSeer,       team:"dan", desc:"Mỗi đêm soi 1 người để biết người đó có phải Ma Sói hay không.", how:"Mỗi đêm soi đúng 1 người, kết quả chỉ mình bạn thấy trong thẻ vai. Đừng lộ thân phận sớm — sói sẽ nhắm bạn trước." },
+  guard:    { name:"Bảo Vệ",    icon:SVG.medalGuard,    team:"dan", desc:"Mỗi đêm bảo vệ 1 người (kể cả chính mình). Người đó sẽ không bị sói cắn chết đêm đó.", how:"Mỗi đêm chọn 1 người để che chắn, được chọn chính mình. Đoán xem sói sẽ cắn ai — thường là người nói nhiều hoặc người bị nghi là Tiên Tri." },
+  witch:    { name:"Phù Thủy",  icon:SVG.medalWitch,     team:"dan", desc:"Có 1 bình cứu và 1 bình độc cho cả ván. Ban đêm biết ai bị sói cắn, có thể cứu họ hoặc đầu độc 1 người khác.", how:"Mỗi bình chỉ dùng 1 lần cho cả ván. Đêm xuống bạn biết ai bị cắn: cân nhắc cứu ai, và chỉ dùng độc khi khá chắc người đó là sói." },
+  hunter:   { name:"Thợ Săn",   icon:SVG.medalHunter, team:"dan", desc:"Khi bị loại (bị cắn, bị độc hay bị treo cổ), được bắn 1 phát cuối kéo theo 1 người.", how:"Bạn không hành động ban đêm. Ngay khi bị loại, bạn được bắn 1 phát kéo theo 1 người bất kỳ — hoặc chọn không bắn nếu chưa chắc." },
+  villager: { name:"Dân Làng",  icon:SVG.medalVillager,      team:"dan", desc:"Không có năng lực ban đêm. Ban ngày hãy nghe, suy luận và bỏ phiếu treo đúng sói.", how:"Vũ khí của bạn là quan sát và lá phiếu: nghe ai nói mâu thuẫn, ai bênh nhau bất thường, rồi bỏ phiếu treo đúng sói vào ban ngày." }
 };
 var ROLE_ORDER = ["wolf","seer","guard","witch","hunter","villager"];
 var SUGGEST = { 6:{wolf:2,seer:1,guard:1,witch:0,hunter:0}, 7:{wolf:2,seer:1,guard:1,witch:1,hunter:0},
@@ -777,7 +810,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v22";
+var APP_VERSION = "v23";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -2099,7 +2132,7 @@ function resultCardHTML(){
   if(!V.priv || !V.priv.seerResult || V.you.role !== "seer") return "";
   var r = V.priv.seerResult;
   var verdict = r.isWolf ? '<span class="rc-verdict-wolf">LÀ MA SÓI!</span>' : '<span class="rc-verdict-safe">không phải sói</span>';
-  return '<div class="resultcard'+(r.isWolf ? " iswolf" : "")+'"><div class="rc-kicker"><span style="width:20px;height:20px;display:inline-block;">'+SVG.eye+'</span> Kết quả soi — Đêm '+r.night+'</div>'
+  return '<div class="resultcard'+(r.isWolf ? " iswolf" : "")+'"><div class="rc-kicker"><span style="width:20px;height:20px;display:inline-block;">'+SVG.medalSeer+'</span> Kết quả soi — Đêm '+r.night+'</div>'
     + '<div class="rc-main">Đêm '+r.night+' bạn soi '+esc(r.targetName)+': '+verdict+'</div>'
     + '<p class="rc-note">Chỉ mình bạn thấy thẻ kết quả này. Nhớ kỹ để ban ngày suy luận và bỏ phiếu cho đúng.</p></div>';
 }
@@ -2109,32 +2142,37 @@ function wolfPanelHTML(){
   return '<div class="wolfpanel"><h3>🐺 Bầy sói của bạn</h3><p>'+mates.map(esc).join(" · ")+'</p>'
     + '<p class="wp-note">Ghế của đồng đội sói có viền đỏ phát sáng và huy hiệu 🐺 trên vòng oval. Khi một con sói chọn mục tiêu, avatar mục tiêu hiện huy hiệu 🐺 kèm số sói đã chọn và tên sói đã chọn — chỉ bầy sói mới thấy các dấu này. Bàn riêng trong khung “Chat riêng bầy sói” màu đỏ ở cột trái.</p></div>';
 }
-function roleCardHTML(){
+function roleChipHTML(){
+  /* Thẻ vai thu nhỏ ở góc phải sân (trong ván): mặt úp là đầu lâu, chạm để lật
+     xem huy hiệu + tên vai; chạm lần nữa mở thẻ chi tiết (tên/phe/mô tả/bình
+     thuốc/đồng đội). Chỉ mình bạn thấy. Mặc định chip chỉ 72px ở góc phải —
+     vùng này vòng oval không chạm tới nên không che ghế/tên nào; thẻ chi tiết
+     chỉ hiện khi bạn tự mở (chạm lại để thu). */
   var role = V.you.role; if(!role) return "";
   var R = ROLES[role];
   var teamTxt = R.team === "soi" ? "Phe Ma Sói" : "Phe Dân Làng";
   var extra = "";
   if(role === "wolf" && V.priv.wolfTeam) extra = "Đồng đội sói: " + V.priv.wolfTeam.map(esc).join(", ") + ".";
   if(role === "witch" && V.priv.potions) extra = "Bình cứu: " + (V.priv.potions.save ? "còn" : "đã dùng") + " · Bình độc: " + (V.priv.potions.poison ? "còn" : "đã dùng") + ".";
-  // Kết quả soi của Tiên Tri KHÔNG còn nằm ở dòng nhỏ này nữa — nó hiện thành
-  // thẻ kết quả lớn riêng trong sân (resultCardHTML) cho dễ thấy.
-  var html = '<div class="rolewrap"><div class="rolecard role-'+role+(ui.roleOpen ? " open" : "")+'" id="rolecard" role="button" aria-label="Thẻ vai trò của bạn">';
-  html += '<div class="roleface front"><div class="ricon" style="width:52px;height:52px;color:var(--muted)">'+SVG.skull+'</div>'
-    + '<div style="font-size:19px;font-weight:700;">Thẻ vai trò của bạn</div>'
-    + '<div class="tap">Chạm để lật xem vai — chỉ mình bạn thấy thẻ này</div></div>';
-  html += '<div class="roleface back">'
-    + '<div class="ricon">'+R.icon+'</div>'
-    + '<div class="rname">'+esc(R.name)+'</div>'
-    + '<div class="tagchip" style="font-size:12px;">'+teamTxt+'</div>'
+  var html = '<div class="rolechip'+(ui.roleOpen ? " open" : "")+'" id="rolechip" role="button" aria-label="Thẻ vai trò của bạn">';
+  html += '<div class="rolecard role-'+role+(ui.roleOpen ? " open" : "")+'" id="rolecard">';
+  html += '<div class="roleface front"><div class="ricon" style="color:var(--muted)">'+SVG.skull+'</div><div class="tap">VAI</div></div>';
+  html += '<div class="roleface back"><div class="ricon">'+R.icon+'</div><div class="rname">'+esc(R.name)+'</div></div>';
+  html += '</div>';
+  html += '<div class="role-detail"><div class="rd-head"><span class="ricon" style="width:30px;height:30px;">'+R.icon+'</span><b>'+esc(R.name)+'</b> <span class="tagchip">'+teamTxt+'</span></div>'
     + '<p class="rdesc">'+esc(R.desc)+'</p>'
     + (extra ? '<p class="rdesc" style="color:var(--text);">'+extra+'</p>' : '')
-    + '<div class="tap">Chạm để úp thẻ lại</div></div>';
-  html += '</div></div>';
+    + '<div class="tap">Chạm để thu lại</div></div>';
+  html += '</div>';
   return html;
 }
 function bindRoleCard(){
-  var rc = $("#rolecard");
-  if(rc) rc.addEventListener("click", function(){ ui.roleOpen = !ui.roleOpen; rc.classList.toggle("open", ui.roleOpen); });
+  var chip = $("#rolechip");
+  if(chip) chip.addEventListener("click", function(){
+    ui.roleOpen = !ui.roleOpen;
+    chip.classList.toggle("open", ui.roleOpen);
+    var rc = $("#rolecard"); if(rc) rc.classList.toggle("open", ui.roleOpen);
+  });
 }
 function roleGalleryInnerHTML(){
   var html = '<div class="rolegallery">';
@@ -2159,6 +2197,7 @@ function closeReveal(){
   // Vào ván: thẻ vai trong game mặc định để MẶT ÚP — người chơi tự lật xem khi cần
   ui.roleOpen = false;
   var rc = $("#rolecard"); if(rc) rc.classList.remove("open");
+  var chip = $("#rolechip"); if(chip) chip.classList.remove("open");
 }
 function showReveal(role){
   closeRevealSilent();
@@ -2312,7 +2351,7 @@ function ovalStageHTML(bubbleInner, opts){
     var pos = ovalPos(i, slots);
     html += (i < players.length) ? seatHTML(players[i], pos, opts) : emptySeatHTML(pos);
   }
-  html += '<div class="ov-bubble'+(opts.compactBubble ? ' compact' : '')+'">'+bubbleInner+'</div>';
+  html += '<div class="ov-bubble'+(opts.compactBubble ? ' compact' : '')+(opts.bubbleClass ? ' '+opts.bubbleClass : '')+'">'+bubbleInner+'</div>';
   if(opts.cornerHTML) html += opts.cornerHTML;
   html += '</div>';
   return html;
@@ -2339,8 +2378,6 @@ function bubbleGameHTML(){
   if(!V.you.alive && !isHunterTurn)
     html += '<div class="warnbox" style="text-align:center;"><b>Bạn đã chết — chỉ xem.</b><br/>Bạn vẫn theo dõi được diễn biến nhưng không hành động hay bỏ phiếu nữa.</div>';
   html += resultCardHTML();
-  html += wolfPanelHTML();
-  html += roleCardHTML();
   html += actionHTML();
   return html;
 }
@@ -2482,6 +2519,7 @@ function renderGame(){
   var side = '';
   if(V.you.isHost) side += '<button type="button" class="btn btn-block" id="btn-invite2">Sao chép link mời</button>';
   side += chatHTML();
+  side += wolfPanelHTML();
   side += wolfChatHTML();
   side += logHTML();
   side += hostControlsHTML();
@@ -2489,7 +2527,7 @@ function renderGame(){
     side += '<button type="button" class="btn btn-ghost btn-block" id="btn-leave2">Rời phòng</button>';
   var html = '<div class="ov-shell">' + ovTopHTML("game")
     + '<div class="ov-body"><aside class="ov-side">' + side + '</aside>'
-    + ovalStageHTML(bubbleGameHTML(), { selectable: gridSelectable, selectedId: gridSelectedId() })
+    + ovalStageHTML(bubbleGameHTML(), { selectable: gridSelectable, selectedId: gridSelectedId(), bubbleClass: V.phase === "ended" ? "game ended" : "game", cornerHTML: roleChipHTML() })
     + '</div></div>';
   app.innerHTML = html;
   bindChat();
@@ -2572,23 +2610,23 @@ function actionHTML(){
   }
   if(pr.kind === "wolf"){
     var picks = (V.priv.wolfPicks || []).map(function(x){ return esc(x.wolf) + " → " + esc(x.target); }).join("<br/>");
-    return '<div class="actpanel red"><div class="acthead"><span class="acticon pulse-red">'+SVG.moon+'</span><h3>Bầy sói thức dậy — chọn mồi</h3></div><p style="margin-top:8px;">Chạm vào 1 người trên vòng oval để chọn nạn nhân. Mục tiêu được sói chọn sẽ hiện huy hiệu 🐺 kèm số sói đã chọn ngay trên avatar — chỉ bầy sói thấy. Bàn nhau trong khung chat riêng bầy sói ở cột trái, rồi thống nhất 1 người nhé. Được đổi ý tới khi cả bầy đã chọn xong.</p>'
+    return '<div class="actpanel red"><div class="acthead"><span class="acticon pulse-red">'+SVG.medalWolf+'</span><h3>Bầy sói thức dậy — chọn mồi</h3></div><p style="margin-top:8px;">Chạm vào 1 người trên vòng oval để chọn nạn nhân. Mục tiêu được sói chọn sẽ hiện huy hiệu 🐺 kèm số sói đã chọn ngay trên avatar — chỉ bầy sói thấy. Bàn nhau trong khung chat riêng bầy sói ở cột trái, rồi thống nhất 1 người nhé. Được đổi ý tới khi cả bầy đã chọn xong.</p>'
       + (picks ? '<p style="margin-top:8px; color:var(--text);">Đã chọn:<br/>'+picks+'</p>' : '')
       + '</div>';
   }
   if(pr.kind === "seer"){
     if(pr.done) return '<div class="actpanel"><h3>Đã soi xong</h3><p>Kết quả nằm trong thẻ vai trò của bạn ở trên. Chờ các vai khác…</p></div>';
-    return '<div class="actpanel"><div class="acthead"><span class="acticon pulse-violet">'+SVG.eye+'</span><h3>Tiên Tri thức dậy — soi một người</h3></div><p style="margin-top:8px;">Chạm chọn 1 người để soi, rồi bấm xác nhận. Kết quả chỉ mình bạn biết.</p>'
+    return '<div class="actpanel"><div class="acthead"><span class="acticon pulse-violet">'+SVG.medalSeer+'</span><h3>Tiên Tri thức dậy — soi một người</h3></div><p style="margin-top:8px;">Chạm chọn 1 người để soi, rồi bấm xác nhận. Kết quả chỉ mình bạn biết.</p>'
       + '<button type="button" class="btn btn-amber btn-block" id="act-confirm" '+(ui.sel ? "" : "disabled")+'>Soi người này</button></div>';
   }
   if(pr.kind === "guard"){
     if(pr.done) return '<div class="actpanel"><h3>Đã chọn người bảo vệ</h3><p>Chờ các vai khác hành động xong…</p></div>';
-    return '<div class="actpanel"><div class="acthead"><span class="acticon pulse-blue">'+SVG.shield+'</span><h3>Bảo Vệ thức dậy — giương khiên</h3></div><p style="margin-top:8px;">Chạm chọn 1 người để bảo vệ đêm nay (được chọn chính mình), rồi bấm xác nhận.</p>'
+    return '<div class="actpanel"><div class="acthead"><span class="acticon pulse-blue">'+SVG.medalGuard+'</span><h3>Bảo Vệ thức dậy — giương khiên</h3></div><p style="margin-top:8px;">Chạm chọn 1 người để bảo vệ đêm nay (được chọn chính mình), rồi bấm xác nhận.</p>'
       + '<button type="button" class="btn btn-amber btn-block" id="act-confirm" '+(ui.sel ? "" : "disabled")+'>Bảo vệ người này</button></div>';
   }
   if(pr.kind === "witch"){
     if(pr.done) return '<div class="actpanel"><h3>Phù Thủy đã quyết định</h3><p>Chờ trời sáng…</p></div>';
-    var html = '<div class="actpanel"><div class="acthead"><span class="acticon pulse-green">'+SVG.flask+'</span><h3>Phù Thủy thức dậy — cứu / độc</h3></div>';
+    var html = '<div class="actpanel"><div class="acthead"><span class="acticon pulse-green">'+SVG.medalWitch+'</span><h3>Phù Thủy thức dậy — cứu / độc</h3></div>';
     html += '<p>Đêm nay sói đã cắn: <b style="color:var(--text);">'+(pr.victimName ? esc(pr.victimName) : "không ai (bầy sói chưa chọn được nạn nhân)")+'</b>.</p>';
     if(pr.canSave) html += '<button type="button" class="btn '+(ui.witchSave ? "btn-green" : "btn-ghost")+' btn-block" id="witch-save">'+(ui.witchSave ? "✔ Sẽ dùng bình CỨU người này" : "Dùng bình cứu")+'</button>';
     else if(pr.victimName) html += '<p class="small" style="margin-top:8px;">Bình cứu: đã dùng hết (hoặc không có nạn nhân để cứu).</p>';
@@ -2604,7 +2642,7 @@ function actionHTML(){
       + '</p></div>';
   }
   if(pr.kind === "hunter"){
-    return '<div class="actpanel red"><div class="acthead"><span class="acticon pulse-amber">'+SVG.crosshair+'</span><h3>Bạn là Thợ Săn và vừa bị loại!</h3></div><p style="margin-top:8px;">Chọn 1 người để bắn kéo theo, hoặc không bắn ai.</p>'
+    return '<div class="actpanel red"><div class="acthead"><span class="acticon pulse-amber">'+SVG.medalHunter+'</span><h3>Bạn là Thợ Săn và vừa bị loại!</h3></div><p style="margin-top:8px;">Chọn 1 người để bắn kéo theo, hoặc không bắn ai.</p>'
       + '<button type="button" class="btn btn-red btn-block" id="act-confirm" '+(ui.sel ? "" : "disabled")+'>Bắn người đã chọn</button>'
       + '<button type="button" class="btn btn-ghost btn-block" id="hunter-skip">Không bắn ai</button></div>';
   }
