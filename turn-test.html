@@ -1,0 +1,60 @@
+<!DOCTYPE html>
+<html>
+<head><meta charset="utf-8"><title>TURN Allocate Test</title></head>
+<body>
+<h1>TURN Allocate Test — Metered</h1>
+<pre id="out">Testing…</pre>
+<script>
+const out = document.getElementById('out');
+const lines = [];
+function log(s){ lines.push(s); out.textContent = lines.join('\n'); }
+const iceServers = [
+  { urls: 'stun:stun.relay.metered.ca:80' },
+  { urls: 'turn:global.relay.metered.ca:80', username: '974aa50e9b8f8bca96dc3aea', credential: 'B+l6YkgXrK0d9p/Y' },
+  { urls: 'turn:global.relay.metered.ca:80?transport=tcp', username: '974aa50e9b8f8bca96dc3aea', credential: 'B+l6YkgXrK0d9p/Y' },
+  { urls: 'turn:global.relay.metered.ca:443', username: '974aa50e9b8f8bca96dc3aea', credential: 'B+l6YkgXrK0d9p/Y' },
+  { urls: 'turns:global.relay.metered.ca:443?transport=tcp', username: '974aa50e9b8f8bca96dc3aea', credential: 'B+l6YkgXrK0d9p/Y' }
+];
+log('ICE servers: ' + iceServers.length + ' entries');
+log('Starting ICE gathering…');
+const pc = new RTCPeerConnection({ iceServers });
+const found = { host: 0, srflx: 0, relay: 0 };
+const relayCandidates = [];
+pc.onicecandidate = (e) => {
+  if (e.candidate) {
+    const c = e.candidate.candidate;
+    const type = / typ (\w+)/.exec(c)?.[1] || '?';
+    if (type === 'relay') { found.relay++; relayCandidates.push(c); }
+    else if (type === 'srflx') found.srflx++;
+    else if (type === 'host') found.host++;
+    log('candidate: ' + type + ' — ' + c.slice(0, 110));
+  }
+};
+pc.onicegatheringstatechange = () => {
+  log('gathering state: ' + pc.iceGatheringState);
+  if (pc.iceGatheringState === 'complete') {
+    log('---');
+    log('RESULT: host=' + found.host + ' srflx=' + found.srflx + ' relay=' + found.relay);
+    if (found.relay > 0) {
+      log('TURN ALLOCATE: SUCCESS — relay candidate(s) found. TURN works.');
+      document.title = 'TURN OK';
+    } else {
+      log('TURN ALLOCATE: FAILED — no relay candidates. TURN did NOT allocate.');
+      document.title = 'TURN FAIL';
+    }
+  }
+};
+pc.createDataChannel('test');
+pc.createOffer().then(o => pc.setLocalDescription(o)).catch(e => log('ERROR: ' + e.message));
+setTimeout(() => {
+  if (pc.iceGatheringState !== 'complete') {
+    log('---');
+    log('TIMEOUT 20s: gathering state = ' + pc.iceGatheringState);
+    log('RESULT: host=' + found.host + ' srflx=' + found.srflx + ' relay=' + found.relay);
+    if (found.relay > 0) { log('TURN ALLOCATE: SUCCESS — relay candidate(s) found. TURN works.'); document.title = 'TURN OK'; }
+    else { log('TURN ALLOCATE: FAILED — no relay candidates. TURN did NOT allocate.'); document.title = 'TURN FAIL'; }
+  }
+}, 20000);
+</script>
+</body>
+</html>
