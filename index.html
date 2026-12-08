@@ -709,7 +709,7 @@ function showKillEffect(){
     var q=null; V.players.forEach(function(x){ if(x.name===d.name) q=x; });
     return '<div class="fx-victim">'+(q?avatarHTML(q,false):"")+'<span>'+esc(d.name)+'</span><span class="tagchip">Vai: giữ bí mật</span></div>';
   }).join("")+'</div>';
-  showFx({ blood:true, claw:true, color:"#ff8589", title:"SÓI ĐÃ RA TAY!", sub:"Đêm qua, bầy sói đã cắn chết "+V.lastNight.deaths.map(function(d){return "<b>"+esc(d.name)+"</b>";}).join(", ")+". Trời sáng rồi — cả làng hãy tìm ra sói!", victimsHtml:vh, btn:"Xem diễn biến" });
+  showFx({ blood:true, claw:true, color:"#ff8589", title:"CÓ NGƯỜI ĐÃ CHẾT TRONG ĐÊM!", sub:"Đêm qua, "+V.lastNight.deaths.map(function(d){return "<b>"+esc(d.name)+"</b>";}).join(", ")+" đã chết. Trời sáng rồi — cả làng hãy tìm ra sói!", victimsHtml:vh, btn:"Xem diễn biến" });
 }
 function showAbilityEffect(kind, targetName){
   // KHÔNG còn lớp phủ mờ che toàn màn hình sau khi dùng kỹ năng — chỉ báo nhẹ bằng
@@ -790,8 +790,6 @@ function narrationLines(prevPhase, v){
     lines.push("Bình minh lên… cả làng thức giấc.");
   } else if(v.phase === "day"){
     lines.push("Cả làng xôn xao bàn tán — ai là sói đang lẩn trong làng?");
-  } else if(v.phase === "vote"){
-    lines.push("Giờ phán quyết — từng lá phiếu được bỏ xuống…");
   } else if(v.phase === "ended"){
     if(hangLine) lines.push(hangLine);
     lines.push(v.winner === "dan" ? "Ánh sáng trở lại với ngôi làng." : "Bóng tối nuốt chửng ngôi làng…");
@@ -810,7 +808,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v23";
+var APP_VERSION = "v24";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -872,7 +870,18 @@ function chatHTML(){
     + '<button type="button" class="btn btn-amber" id="chat-send">Gửi</button></div>'
     + '<p class="chatnote">Ai trong phòng cũng đọc được khung chat này — kể cả người đã chết. Đừng lộ vai qua chat ban đêm nhé. Bầy sói có khung chat riêng màu đỏ chỉ sói mới thấy.</p></div>';
 }
-function scrollChat(){ var l = $("#chat-list"); if(l) l.scrollTop = l.scrollHeight; }
+/* Cuộn một khung chat xuống cuối — làm chắc chắn theo 3 nhịp (gán ngay + rAF +
+   hẹn giờ ngắn). Trên điện thoại layout có thể chưa xong lúc gán (bàn phím ảo
+   đang mở/đóng, vừa render lại sau pushViews), khiến tin mới gửi nằm dưới nếp
+   gấp mà chính người gửi không thấy, dù tin đã có trong danh sách. */
+function scrollElToBottom(el){
+  if(!el) return;
+  function go(){ try{ el.scrollTop = el.scrollHeight; }catch(e){} }
+  go();
+  if(window.requestAnimationFrame){ try{ window.requestAnimationFrame(go); }catch(e){} }
+  setTimeout(go, 80);
+}
+function scrollChat(){ scrollElToBottom($("#chat-list")); }
 function bindChat(){
   var inp = $("#chat-input"), btn = $("#chat-send");
   if(!inp || !btn) return;
@@ -917,7 +926,7 @@ function wolfChatHTML(){
     + '<div class="chatrow"><input type="text" id="wolf-chat-input" maxlength="300" placeholder="Bàn riêng với bầy sói…" autocomplete="off" value="'+esc(ui.wolfChatDraft)+'"/>'
     + '<button type="button" class="btn btn-red" id="wolf-chat-send">Gửi</button></div></div>';
 }
-function scrollWolfChat(){ var l = $("#wolf-chat-list"); if(l) l.scrollTop = l.scrollHeight; }
+function scrollWolfChat(){ scrollElToBottom($("#wolf-chat-list")); }
 function bindWolfChat(){
   var inp = $("#wolf-chat-input"), btn = $("#wolf-chat-send");
   if(!inp || !btn) return;
@@ -1764,20 +1773,19 @@ function hostDoAction(p, msg){
 function resolveNight(){
   clearActionTimer();
   finalizeWolfTarget();
-  var deaths = [], savedNote = "";
+  var deaths = [];
   var victim = H.wolfTarget ? findPlayer(H.wolfTarget) : null;
   if(victim){
     var guarded = H.guardTarget === victim.id;
     var witchSaved = Object.keys(H.witchActs).some(function(pid){ return H.witchActs[pid].save; });
-    if(guarded || witchSaved){ savedNote = victim.name + " bị sói nhắm nhưng đã được cứu sống."; }
-    else deaths.push(victim);
+    if(!(guarded || witchSaved)) deaths.push(victim);
   }
   Object.keys(H.witchActs).forEach(function(pid){
     var act = H.witchActs[pid];
     if(act.poison){ var tp = findPlayer(act.poison); if(tp && tp.alive && deaths.indexOf(tp) === -1) deaths.push(tp); }
   });
   deaths.forEach(function(d){ d.alive = false; });
-  H.lastNight = { deaths: deaths.map(function(d){ return { name:d.name }; }), savedNote: savedNote, quiet: deaths.length === 0 };
+  H.lastNight = { deaths: deaths.map(function(d){ return { name:d.name }; }), quiet: deaths.length === 0 };
   if(deaths.length === 0) hostLog("Đêm " + H.nightNo, "Một đêm bình yên — không ai chết.");
   deaths.forEach(function(d){ hostLog("Đêm " + H.nightNo, d.name + " đã chết."); });
   var hunter = deaths.filter(function(d){ return d.role === "hunter"; })[0];
@@ -1931,7 +1939,7 @@ function viewFor(p){
   // vai người chết giữ bí mật tới khi ván kết thúc mới lật bài.
   var lastNightShown = null;
   if(H.lastNight){
-    lastNightShown = { deaths: (H.lastNight.deaths || []).map(function(d){ return { name: d.name }; }), savedNote: H.lastNight.savedNote, quiet: H.lastNight.quiet };
+    lastNightShown = { deaths: (H.lastNight.deaths || []).map(function(d){ return { name: d.name }; }), quiet: H.lastNight.quiet };
   }
   var voteResultShown = null;
   if(H.voteResult){
@@ -2506,7 +2514,6 @@ function lastNightHTML(){
     ln.deaths.forEach(function(d){ html += '<li>'+miniAvaHTML(d.name, d.name)+' <b>'+esc(d.name)+'</b> đã chết — vai được giữ bí mật tới cuối ván.</li>'; });
     html += '</ul>';
   }
-  if(ln.savedNote) html += '<p class="muted" style="margin-top:6px;">'+esc(ln.savedNote)+'</p>';
   if(V.hunterShotName) html += '<p style="margin-top:6px;">Một người nữa bị kéo theo — <b>'+esc(V.hunterShotName)+'</b> cũng đã chết.</p>';
   html += '</div>';
   return html;
