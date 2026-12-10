@@ -1003,7 +1003,7 @@ var ui = { sel:null, witchSave:false, witchPoison:null, witchPoisonMode:false, r
 var lastSig = "";
 /* Số bản hiện dưới nút Tạo phòng: đối chiếu để biết trang đã là bản mới nhất chưa
    (GitHub Pages và trình duyệt đều có bộ nhớ đệm, up file mới xong vài phút mới thấy). */
-var APP_VERSION = "v39";
+var APP_VERSION = "1.3";
 /* Máy chủ tín hiệu (broker) PeerJS — CHÍNH: máy chủ riêng trên Railway, DỰ PHÒNG:
    0.peerjs.com. Wi-Fi phòng chặn WebSocket tới 0.peerjs.com nên phải dùng máy
    chủ riêng làm chính; nếu máy chủ chính rớt hẳn (hết 4 lần thử), tạo/vào phòng
@@ -1568,6 +1568,7 @@ var JOIN_ICE_MS = 20000; // hạn đàm phán ICE sau khi peer đã mở
 var JOIN_VIEW_MS = 8000; // hạn chờ chủ phòng gửi sảnh sau khi kênh đã mở
 var joinDiag = null;
 var joinNoRoom = false; // đã từng nhận EXPIRE (peer-unavailable) trong lần vào phòng này — dùng để báo đúng lỗi khi bỏ cuộc (đã thử cả hai máy chủ mà vẫn không có phòng)
+var joinFoundRoom = false; // v40: có lần thử nào đã tới được ICE (tức là máy chủ tín hiệu ĐÃ tìm thấy phòng) — nếu có thì lỗi không phải "không có phòng" mà là "nối trực tiếp tới chủ phòng thất bại".
 var joinRound = null; // vòng thử song song hiện tại: { seq, reconnect, won, attempts:[att] }
 function diagReset(){
   joinDiag = { code: me.code, broker: "chưa nối", stage: "khởi tạo", ice: "", lastErr: "" };
@@ -1634,7 +1635,7 @@ function startJoinRound(reconnect){
   [0, 1].forEach(function(bi){ startJoinAttempt(round, bi); });
 }
 function startJoinAttempt(round, broker){
-  var att = { round: round, roundSeq: round.seq, broker: broker, peer: null, conn: null, timer: null, finished: false, won: false, peerOpened: false };
+  var att = { round: round, roundSeq: round.seq, broker: broker, peer: null, conn: null, timer: null, finished: false, won: false, peerOpened: false, iceStarted: false, connectAt: 0 };
   round.attempts.push(att);
   var opts;
   try{ opts = buildPeerOptsFor(broker); }catch(e){ failAttempt(att, "không tạo được peer"); return; }
@@ -1661,7 +1662,16 @@ function startJoinAttempt(round, broker){
     // Đang trong một vòng thử còn sống: lỗi của lần thử này chỉ hỏng lần thử đó,
     // peer còn lại trên máy chủ kia vẫn chạy; hết cả 2 mới hỏng vòng.
     if(joinRound && joinRound.seq === att.roundSeq && !joinRound.won){
-      if(type === "peer-unavailable") joinNoRoom = true;
+      if(type === "peer-unavailable"){
+        // v40: peer-unavailable có 2 nghĩa — (a) máy chủ tín hiệu báo không có
+        // phòng (từ chối nhanh ngay sau khi gọi, chưa kịp ICE) và (b) phòng ĐÃ
+        // tìm thấy nhưng chủ phòng biến mất giữa lúc đàm phán ICE (lỗi tới muộn
+        // sau khi đã gọi, hoặc đã có ICE chạy). Chỉ (a) mới được tính là
+        // "không có phòng"; (b) phải báo "tìm thấy phòng nhưng nối không được".
+        var dt = att.connectAt ? (Date.now() - att.connectAt) : 0;
+        if(att.iceStarted || dt > 3000) joinFoundRoom = true;
+        else joinNoRoom = true;
+      }
       failAttempt(att, "peer/" + type);
       return;
     }
@@ -1682,6 +1692,7 @@ function connectToHostAttempt(att){
   diagSet("stage", "đang đàm phán kết nối trực tiếp (ICE) với chủ phòng");
   armAttTimer(att, JOIN_ICE_MS);
   var c;
+  att.connectAt = Date.now();
   try{ c = att.peer.connect(me.code, { reliable: true }); }catch(e){ failAttempt(att, "không tạo được kênh dữ liệu"); return; }
   if(!c){ failAttempt(att, "không tạo được kênh dữ liệu"); return; }
   att.conn = c;
@@ -1702,6 +1713,7 @@ function connectToHostAttempt(att){
   c.on("data", function(msg){ guestOnData(msg); });
   c.on("iceStateChanged", function(state){
     diagSet("ice", state);
+    att.iceStarted = true; // v40: ICE đã chạy tức là máy chủ tín hiệu ĐÃ tìm thấy phòng.
     if(state !== "failed" && state !== "closed") return;
     if(att.finished) return;
     if(att.won){
@@ -1775,10 +1787,11 @@ function giveUpJoin(){
   if(gconn){ try{ gconn.close(); }catch(e){} gconn = null; }
   if(peer){ try{ peer.destroy(); }catch(e){} peer = null; }
   connState = "off"; me.mode = "home";
-  if(joinNoRoom){
+  if(joinNoRoom && !joinFoundRoom){
     ui.joinErr = "Máy chủ tín hiệu báo KHÔNG có phòng nào đăng ký mã " + me.code + " trên cả máy chủ chính lẫn máy chủ dự phòng — chủ phòng có thể đã thoát / đóng phòng, hoặc mã đã đổi. Đối chiếu lại từng ký tự của mã với mã trên máy chủ phòng rồi thử lại. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
   } else {
-    ui.joinErr = "Không kết nối được tới chủ phòng " + me.code + " sau " + JOIN_MAX_ROUNDS + " vòng thử song song trên cả hai máy chủ tín hiệu (chính + dự phòng). Kiểm tra lại giúp: (1) chủ phòng còn mở phòng, còn mạng và ĐÃ TẢI LẠI TRANG ở bản mới nhất chưa — khách cũng tải lại trang; (2) mã phòng gõ đúng từng ký tự chưa (mã vẫn còn sẵn trong ô); (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebRTC; (4) thử tắt VPN hoặc đổi Wi-Fi/4G; (5) nếu hai máy KHÁC mạng (ví dụ điện thoại dùng 4G, chủ phòng dùng Wi-Fi nhà) mà vẫn kẹt ở bước ICE: cặp mạng này cần máy chủ trung chuyển TURN mới nối được, mà hiện game chưa có TURN nào còn hoạt động đã kiểm chứng — chơi cùng một mạng Wi-Fi với chủ phòng là vào được ngay. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
+    ui.joinErr = (joinFoundRoom ? "Phòng " + me.code + " ĐÃ được tìm thấy trên máy chủ tín hiệu, nhưng không nối trực tiếp được tới chủ phòng — chủ phòng có thể đã thoát / mất mạng giữa lúc bạn đang vào, hoặc mạng của hai máy không nối trực tiếp được với nhau. " : "")
+      + "Không kết nối được tới chủ phòng " + me.code + " sau " + JOIN_MAX_ROUNDS + " vòng thử song song trên cả hai máy chủ tín hiệu (chính + dự phòng). Kiểm tra lại giúp: (1) chủ phòng còn mở phòng, còn mạng và ĐÃ TẢI LẠI TRANG ở bản mới nhất chưa — khách cũng tải lại trang; (2) mã phòng gõ đúng từng ký tự chưa (mã vẫn còn sẵn trong ô); (3) nếu mở link trong trình duyệt nhúng của Zalo/Messenger/Facebook thì mở lại bằng Chrome/Safari thật — trình duyệt nhúng thường chặn WebRTC; (4) thử tắt VPN hoặc đổi Wi-Fi/4G; (5) nếu hai máy KHÁC mạng (ví dụ điện thoại dùng 4G, chủ phòng dùng Wi-Fi nhà) mà vẫn kẹt ở bước ICE: cặp mạng này cần máy chủ trung chuyển TURN mới nối được, mà hiện game chưa có TURN nào còn hoạt động đã kiểm chứng — chơi cùng một mạng Wi-Fi với chủ phòng là vào được ngay. " + diagText() + ". Chụp lại dòng chi tiết kỹ thuật này gửi cho chủ phòng nếu vẫn không vào được.";
   }
   renderHome();
 }
@@ -1786,7 +1799,7 @@ function joinRoom(){
   if(!peerLibOk()){ ui.joinErr = "Thư viện kết nối chưa sẵn sàng trong trang. Tải lại trang rồi vào phòng lại; nếu vẫn lỗi, mở link bằng Chrome/Safari thật thay vì trình duyệt nhúng của Zalo/Messenger/Facebook."; renderHome(); return; }
   ui.joinErr = ""; chatMsgs = []; wolfChatMsgs = []; ui.chatDraft = ""; ui.wolfChatDraft = ""; ui.revealedKey = "";
   stopJoin(); stopCreate();
-  joining = true; joinAttempts = 0; peerOpened = false; joinNoRoom = false;
+  joining = true; joinAttempts = 0; peerOpened = false; joinNoRoom = false; joinFoundRoom = false;
   diagReset();
   connState = "connecting"; renderHome(); setConn("connecting");
   startJoinRound(false);
